@@ -39,6 +39,18 @@ describe("generateConfig", () => {
     expect(() => generateConfig(base, { ...vars, PUBLIC_URL: "not a url" })).toThrow(/PUBLIC_URL/);
   });
 
+  it("rejects PUBLIC_URL that is not a bare origin, as the Worker does", () => {
+    expect(() => generateConfig(base, { ...vars, PUBLIC_URL: "https://mcp.example.com/mcp" })).toThrow(/PUBLIC_URL/);
+    expect(() => generateConfig(base, { ...vars, PUBLIC_URL: "https://MCP.example.com" })).toThrow(/PUBLIC_URL/);
+    expect(() => generateConfig(base, { ...vars, PUBLIC_URL: "https://mcp.example.com?x=1" })).toThrow(/PUBLIC_URL/);
+  });
+
+  it("accepts PUBLIC_URL with trailing slashes and writes it without them", () => {
+    expect(generateConfig(base, { ...vars, PUBLIC_URL: "https://mcp.example.com//" }).vars.PUBLIC_URL).toBe(
+      "https://mcp.example.com",
+    );
+  });
+
   it("never emits ALLOWED_FREEAGENT_EMAILS as a var", () => {
     const withLeak = { ...base, vars: { ...base.vars, ALLOWED_FREEAGENT_EMAILS: "a@b.c" } };
     expect(generateConfig(withLeak, vars).vars).not.toHaveProperty("ALLOWED_FREEAGENT_EMAILS");

@@ -14,6 +14,9 @@ concurrency:
 
 jobs:
   deploy:
+    # Skips forks that have not been configured. A job-level condition cannot read environment
+    # variables, so WORKER_NAME must be a repository variable (see docs/self-hosting.md).
+    if: vars.WORKER_NAME != ''
     runs-on: ubuntu-latest
     environment: production
     steps:

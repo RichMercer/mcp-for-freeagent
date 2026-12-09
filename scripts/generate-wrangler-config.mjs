@@ -64,13 +64,19 @@ export function generateConfig(base, vars) {
   if (!ENVIRONMENTS.includes(FREEAGENT_ENV)) {
     throw new Error(`FREEAGENT_ENV must be "production" or "sandbox", got "${FREEAGENT_ENV}"`);
   }
+  // Same rule as readConfig in src/config.ts, so a value the Worker would refuse fails here, before deploy:
+  // after dropping trailing slashes it must be exactly an https origin (lowercase host, no path or query).
+  const publicUrl = PUBLIC_URL.trim().replace(/\/+$/, "");
   let url;
   try {
-    url = new URL(PUBLIC_URL);
+    url = new URL(publicUrl);
   } catch {
     throw new Error("PUBLIC_URL must be an https URL such as https://mcp.example.com");
   }
   if (url.protocol !== "https:") throw new Error("PUBLIC_URL must use https");
+  if (url.origin !== publicUrl) {
+    throw new Error("PUBLIC_URL must be only an origin with a lowercase host, such as https://mcp.example.com");
+  }
 
   const config = structuredClone(base);
   config.name = WORKER_NAME.trim();
@@ -79,7 +85,7 @@ export function generateConfig(base, vars) {
   );
   const rest = { ...config.vars };
   delete rest.ALLOWED_FREEAGENT_EMAILS;
-  config.vars = { ...rest, FREEAGENT_ENV, PUBLIC_URL: PUBLIC_URL.trim() };
+  config.vars = { ...rest, FREEAGENT_ENV, PUBLIC_URL: publicUrl };
   return config;
 }
 

@@ -6,7 +6,7 @@ A remote MCP (Model Context Protocol) server for the FreeAgent API, running on C
 
 ## Tools
 
-Each tool reads from FreeAgent and can fetch one record by id. Your FreeAgent access level decides which tools return data.
+Each tool reads from FreeAgent, and most list tools can also fetch one record by id. Your FreeAgent access level decides which tools return data.
 
 - `company`: company details, the signed-in user's profile, business categories and the tax timeline.
 - `users`: users on the FreeAgent account.

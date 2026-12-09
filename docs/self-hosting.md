@@ -73,12 +73,17 @@ In the fork: Settings, Environments, New environment, named `production`.
    - `CLOUDFLARE_API_TOKEN`: the token from step 5.
    - `CLOUDFLARE_ACCOUNT_ID`: your account ID.
 3. Add these environment variables:
-   - `WORKER_NAME`: `mcp-for-freeagent` (or your chosen name; it must match step 4).
    - `OAUTH_KV_ID`: the id from step 3.
    - `PUBLIC_URL`: `<PUBLIC_URL>`.
    - `FREEAGENT_ENV`: `sandbox` for now.
 
+4. Add `WORKER_NAME` as a repository variable, not an environment variable: Settings, Secrets and variables, Actions, Variables, New repository variable. Set it to `mcp-for-freeagent` (or your chosen name; it must match the name used in section 4). The Deploy job runs only when this variable is set, so a fork without it skips deploys instead of failing on every push. A job-level condition cannot read environment variables, which is why this one lives at repository level.
+
 Pushes to `main` (and manual runs of the Deploy workflow) now test, generate the config and deploy. The workflow fails with a message naming any missing or invalid variable.
+
+### Protect the free plan's KV write limit
+
+Each sign-in, client registration and token refresh writes to KV, and the Workers free plan allows 1000 KV writes per day. `/register` and `/authorize` can be called without signing in, so add a Cloudflare rate limiting rule for them: in the Cloudflare dashboard open your zone, Security, WAF, Rate limiting rules, and match requests whose URI path is `/register` or `/authorize` on your Worker's hostname, with a low limit per IP address (for example 10 requests per minute) and the action Block. Rate limiting rules need the Worker on a custom domain in a zone you control.
 
 ## 7. Sandbox end-to-end checklist
 
@@ -92,10 +97,12 @@ npx @modelcontextprotocol/inspector
 2. Run the OAuth sign-in. Check the consent page appears, then sign in to FreeAgent with a sandbox user on your allowlist.
 3. Call `company` and check it returns the sandbox company.
 4. Call `bank_accounts` and check it returns the sandbox accounts.
-5. Call `disconnect`.
-6. Call any tool again and confirm the request is rejected with 401.
+5. Call `bank_transaction_explanations` for an account with an explanation that has an attachment, and check the explanation attachment field shape: FreeAgent documents a single `attachment` object, and `has_attachment` also accepts an `attachments` array. Confirm `has_attachment: true` returns that explanation.
+6. Check whether FreeAgent invalidates used refresh tokens: wait until the connection refreshes (FreeAgent access tokens typically last an hour, and this server asks clients to refresh 5 minutes before that), then call a tool again and check it still works. If FreeAgent rotates refresh tokens, two simultaneous refreshes of one connection can race; the server treats a rejected refresh within 120 seconds of a successful one as temporary rather than revoking the connection.
+7. Call `disconnect`.
+8. Call any tool again and confirm the request is rejected with 401.
 
-A user not on the allowlist must be refused at sign-in.
+A user not on the allowlist must be refused at sign-in. Removing a signed-in user's email from `ALLOWED_FREEAGENT_EMAILS` must refuse their next tool call with 401.
 
 Browser-based MCP clients served from origins other than localhost or the Worker's own host are refused by the MCP handler's Origin check. Server-side connectors, such as Claude's custom connectors, send no Origin header and are unaffected.
 
@@ -109,9 +116,10 @@ Browser-based MCP clients served from origins other than localhost or the Worker
    npx wrangler secret put FREEAGENT_CLIENT_SECRET -c wrangler.generated.jsonc
    ```
 
-3. Change the `FREEAGENT_ENV` variable in the `production` GitHub environment to `production`.
-4. Re-run the Deploy workflow (Actions, Deploy, Run workflow).
-5. Reconnect from your MCP client; existing sandbox sign-ins will not work against production, so call `disconnect` first.
+3. From your MCP client, call `disconnect` now, while the server still points at the sandbox: existing sandbox sign-ins will not work against production.
+4. Change the `FREEAGENT_ENV` variable in the `production` GitHub environment to `production`.
+5. Re-run the Deploy workflow (Actions, Deploy, Run workflow).
+6. Reconnect from your MCP client and sign in with your production FreeAgent account.
 
 ## 9. Add it to Claude
 
