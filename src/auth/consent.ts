@@ -1,7 +1,8 @@
-export const CONSENT_CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://api.freeagent.com https://api.sandbox.freeagent.com; frame-ancestors 'none'";
+// No form-action: Chromium applies it to every redirect after the post, which would block Deny (a redirect to
+// the client) and any onward FreeAgent redirect. The library's SameSite=Lax __Host- cookie already stops forged posts.
+export const CONSENT_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
 
-const PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+const PAGE_CSP = CONSENT_CSP;
 
 const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 

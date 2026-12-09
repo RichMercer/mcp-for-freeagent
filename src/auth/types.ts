@@ -22,6 +22,15 @@ export interface GrantProps {
   grantVersion: 1;
 }
 
+// An opaque, stable user ID for the OAuth library. The library embeds userId in tokens and KV keys, so it
+// must not be the email: it is the first 32 lowercase hex chars of SHA-256 of the FreeAgent user URL.
+export async function userIdFor(userUrl: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(userUrl)));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 32);
+}
+
 export function isGrantProps(value: unknown): value is GrantProps {
   if (typeof value !== "object" || value === null) return false;
   const p = value as Record<string, unknown>;

@@ -5,7 +5,7 @@ import { REPO_URL } from "../version";
 import { checkAccess, normaliseEmail } from "./allowlist";
 import { errorPage, renderConsent } from "./consent";
 import { buildFreeAgentAuthorizeUrl, exchangeCode } from "./freeagent-oauth";
-import type { Env, GrantProps } from "./types";
+import { userIdFor, type Env, type GrantProps } from "./types";
 
 export interface HandlerDeps {
   fetch?: typeof fetch;
@@ -135,8 +135,7 @@ export function createDefaultHandler(deps: HandlerDeps = {}): DefaultHandler {
       if (typeof me?.user?.email !== "string" || typeof me.user.url !== "string") throw new Error("bad user");
       email = normaliseEmail(me.user.email);
       userUrl = me.user.url;
-      // The library uses userId in keys separated by ":".
-      if (email === "" || email.includes(":")) throw new Error("bad user");
+      if (email === "" || userUrl === "") throw new Error("bad user");
     } catch {
       return errorPage(502, "FreeAgent sign-in failed", UPSTREAM_FAILED, headers);
     }
@@ -163,7 +162,8 @@ export function createDefaultHandler(deps: HandlerDeps = {}): DefaultHandler {
     try {
       ({ redirectTo } = await oauth.completeAuthorization({
         request: original,
-        userId: email,
+        // Opaque: the library puts userId inside tokens and KV keys, so it must not be the email.
+        userId: await userIdFor(userUrl),
         metadata: { label: email },
         scope: ["read"],
         props,

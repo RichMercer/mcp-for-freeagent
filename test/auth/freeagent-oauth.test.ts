@@ -88,8 +88,33 @@ describe("token requests", () => {
     const res = () => json({ error: "invalid_grant" }, 400);
     expect(await kindOf(exchangeCode(makeEnv(), "c", capture(res()).fetchFn))).toBe("invalid_grant");
     expect(await kindOf(refreshFreeAgentTokens(makeEnv(), "r", capture(res()).fetchFn))).toBe("invalid_grant");
-    expect(await kindOf(refreshFreeAgentTokens(makeEnv(), "r", capture(new Response("no", { status: 401 })).fetchFn))).toBe(
+  });
+
+  it("invalid_client or an unrecognised 400/401 is temporary, so a bad client secret never revokes grants", async () => {
+    expect(await kindOf(refreshFreeAgentTokens(makeEnv(), "r", capture(json({ error: "invalid_client" }, 401)).fetchFn))).toBe(
+      "temporary",
+    );
+    expect(await kindOf(refreshFreeAgentTokens(makeEnv(), "r", capture(json({ error: "invalid_client" }, 400)).fetchFn))).toBe(
+      "temporary",
+    );
+    expect(await kindOf(refreshFreeAgentTokens(makeEnv(), "r", capture(new Response("<html>", { status: 401 })).fetchFn))).toBe(
+      "temporary",
+    );
+    expect(await kindOf(exchangeCode(makeEnv(), "c", capture(json({ error: "unauthorized_client" }, 400)).fetchFn))).toBe(
+      "temporary",
+    );
+    expect(await kindOf(exchangeCode(makeEnv(), "c", capture(json({ message: "nope" }, 400)).fetchFn))).toBe("temporary");
+  });
+
+  it("invalid_grant is recognised on a 401 too", async () => {
+    expect(await kindOf(refreshFreeAgentTokens(makeEnv(), "r", capture(json({ error: "invalid_grant" }, 401)).fetchFn))).toBe(
       "invalid_grant",
+    );
+  });
+
+  it("an invalid_grant body on a 5xx is still temporary", async () => {
+    expect(await kindOf(refreshFreeAgentTokens(makeEnv(), "r", capture(json({ error: "invalid_grant" }, 500)).fetchFn))).toBe(
+      "temporary",
     );
   });
 

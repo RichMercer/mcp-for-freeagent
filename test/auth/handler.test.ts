@@ -1,6 +1,6 @@
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { createDefaultHandler } from "../../src/auth/handler";
-import type { Env } from "../../src/auth/types";
+import { userIdFor, type Env } from "../../src/auth/types";
 import { REPO_URL } from "../../src/version";
 import { CLIENT_REDIRECT, PUBLIC_URL, cookiesFrom, json, makeEnv, realHelpers } from "./helpers";
 
@@ -205,7 +205,9 @@ describe("GET /callback", () => {
     expect(url.searchParams.get("state")).toBe("client-state");
     expect(s.complete).toHaveBeenCalledTimes(1);
     const opts = s.complete.mock.calls[0][0] as Parameters<OAuthHelpers["completeAuthorization"]>[0];
-    expect(opts.userId).toBe("me@example.com");
+    expect(opts.userId).toBe(await userIdFor("https://api.sandbox.freeagent.com/v2/users/7"));
+    expect(opts.userId).toMatch(/^[0-9a-f]{32}$/);
+    expect(opts.userId).not.toContain("me@example.com");
     expect(opts.metadata).toEqual({ label: "me@example.com" });
     expect(opts.scope).toEqual(["read"]);
     expect(opts.request.clientId).toBeTruthy();
@@ -220,7 +222,9 @@ describe("GET /callback", () => {
       grantVersion: 1,
     });
     expect(s.calls).toEqual([TOKEN_URL, ME_URL]);
-    expect((await s.oauth.listUserGrants("me@example.com")).items.length).toBeGreaterThan(0);
+    expect((await s.oauth.listUserGrants(opts.userId)).items.length).toBeGreaterThan(0);
+    // The returned authorization code embeds userId; it must not carry the email.
+    expect(url.searchParams.get("code")).not.toContain("example.com");
   });
 
   it("state is single use", async () => {
@@ -307,7 +311,7 @@ describe("GET /callback", () => {
     expect(body).not.toContain("someone-else@example.com");
     expect(body).not.toContain("fa-access");
     expect(s.complete).not.toHaveBeenCalled();
-    expect((await s.oauth.listUserGrants("outsider@example.com")).items).toHaveLength(0);
+    expect((await s.oauth.listUserGrants(await userIdFor("https://api.sandbox.freeagent.com/v2/users/9"))).items).toHaveLength(0);
   });
 
   it("refuses everyone when no allowlist is configured", async () => {

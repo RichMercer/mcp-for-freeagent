@@ -50,8 +50,10 @@ describe("renderConsent", () => {
   it("sets a strict CSP, forbids framing and caching, and keeps headers passed in", () => {
     const res = render({ headers: new Headers({ "Set-Cookie": "__Host-x=1; Path=/; Secure" }) });
     expect(res.headers.get("Content-Security-Policy")).toBe(
-      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://api.freeagent.com https://api.sandbox.freeagent.com; frame-ancestors 'none'",
+      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
     );
+    // No form-action: Chromium applies it to the redirects after the post (Deny goes to the client's redirect URI).
+    expect(res.headers.get("Content-Security-Policy")).not.toContain("form-action");
     expect(res.headers.get("X-Frame-Options")).toBe("DENY");
     expect(res.headers.get("Cache-Control")).toContain("no-store");
     expect(res.headers.get("Set-Cookie")).toContain("__Host-x=1");

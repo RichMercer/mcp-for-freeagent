@@ -62,6 +62,19 @@ export function refreshFreeAgentTokens(
   return tokenRequest(env, { grant_type: "refresh_token", refresh_token: refreshToken }, refreshToken, fetchFn, now);
 }
 
+// Only an explicit invalid_grant revokes a grant. invalid_client (a wrong or rotated client secret), any other
+// error, or a body we cannot read is treated as temporary so a deploy mistake never wipes every connection.
+// The body is inspected for its error code only and is never logged or returned.
+async function failureKind(res: Response): Promise<UpstreamAuthErrorKind> {
+  if (res.status !== 400 && res.status !== 401) return "temporary";
+  try {
+    const body = (await res.json()) as { error?: unknown } | null;
+    return body?.error === "invalid_grant" ? "invalid_grant" : "temporary";
+  } catch {
+    return "temporary";
+  }
+}
+
 async function tokenRequest(
   env: Env,
   form: Record<string, string>,
@@ -85,8 +98,7 @@ async function tokenRequest(
     throw new UpstreamAuthError("temporary");
   }
 
-  if (res.status === 400 || res.status === 401) throw new UpstreamAuthError("invalid_grant");
-  if (!res.ok) throw new UpstreamAuthError("temporary");
+  if (!res.ok) throw new UpstreamAuthError(await failureKind(res));
 
   let body: Record<string, unknown>;
   try {
