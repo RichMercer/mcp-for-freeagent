@@ -52,6 +52,15 @@ export function resourceFilter(
   }
 }
 
+// Validates an ID before it is interpolated into a request path.
+export function pathId(value: string | number, label: string): string {
+  try {
+    return toId(value);
+  } catch {
+    throw new InvalidInputError(`That ${label} is not a valid FreeAgent ID or URL.`);
+  }
+}
+
 export function errorResult(err: unknown): ToolResult {
   const message =
     err instanceof FreeAgentError || err instanceof InvalidInputError ? err.message : "Unexpected error";
