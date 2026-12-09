@@ -1,0 +1,75 @@
+import { z } from "zod";
+import type { ListResult, Query } from "../freeagent/client";
+import { FreeAgentError } from "../freeagent/errors";
+import { toId } from "../freeagent/ids";
+import type { ToolContext, ToolResult } from "./types";
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export const idParam = z
+  .union([z.string(), z.number()])
+  .optional()
+  .describe("A FreeAgent ID or resource URL. When given, returns that single record.");
+
+export const dateParams = {
+  from_date: z.string().regex(DATE, "Use YYYY-MM-DD").optional().describe("Start date, YYYY-MM-DD."),
+  to_date: z.string().regex(DATE, "Use YYYY-MM-DD").optional().describe("End date, YYYY-MM-DD."),
+};
+
+export const updatedSinceParam = z
+  .string()
+  .optional()
+  .describe("Only records updated at or after this ISO 8601 timestamp.");
+
+export const limitParam = z
+  .number()
+  .int()
+  .min(1)
+  .max(1000)
+  .default(100)
+  .describe("Maximum records to return (1 to 1000, default 100).");
+
+export function jsonResult(value: unknown): ToolResult {
+  return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
+}
+
+export function errorResult(err: unknown): ToolResult {
+  const message = err instanceof FreeAgentError ? err.message : "Unexpected error";
+  return { content: [{ type: "text", text: message }], isError: true };
+}
+
+export function listResult<T>(r: ListResult<T>, trim?: (t: T) => T): ToolResult {
+  const out: Record<string, unknown> = {
+    items: trim ? r.items.map(trim) : r.items,
+    total: r.total,
+    truncated: r.truncated,
+    scanned: r.scanned,
+  };
+  if (r.truncated) out.hint = "More records exist; narrow the date range or raise limit (max 1000).";
+  return jsonResult(out);
+}
+
+export interface GetOrListSpec {
+  path: string;
+  collectionKey: string;
+  singularKey: string;
+  id?: string | number | undefined;
+  query: Query;
+  limit: number;
+  trim?: (t: unknown) => unknown;
+}
+
+export async function getOrList(ctx: ToolContext, spec: GetOrListSpec): Promise<ToolResult> {
+  if (spec.id !== undefined) {
+    let id: string;
+    try {
+      id = toId(spec.id);
+    } catch {
+      return { content: [{ type: "text", text: "That ID is not a valid FreeAgent ID or URL." }], isError: true };
+    }
+    const body = await ctx.client.get<Record<string, unknown>>(`${spec.path}/${id}`);
+    return jsonResult(body !== null && typeof body === "object" && spec.singularKey in body ? body[spec.singularKey] : body);
+  }
+  const result = await ctx.client.list<unknown>(spec.path, spec.collectionKey, spec.query, spec.limit);
+  return listResult(result, spec.trim);
+}
