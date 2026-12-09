@@ -58,14 +58,32 @@ export function errorResult(err: unknown): ToolResult {
   return { content: [{ type: "text", text: message }], isError: true };
 }
 
-export function listResult<T>(r: ListResult<T>, trim?: (t: T) => T): ToolResult {
+const ATTACHMENT_FIELDS = ["content_src", "content_src_medium", "content_src_small", "expires_at"];
+
+function stripAttachment(a: unknown): unknown {
+  if (a === null || typeof a !== "object" || Array.isArray(a)) return a;
+  const copy = { ...(a as Record<string, unknown>) };
+  for (const f of ATTACHMENT_FIELDS) delete copy[f];
+  return copy;
+}
+
+// Removes short-lived download URLs from nested attachments without mutating the input.
+export function trimNestedAttachments<T>(record: T): T {
+  if (record === null || typeof record !== "object") return record;
+  const copy = { ...(record as Record<string, unknown>) };
+  if (Array.isArray(copy.attachments)) copy.attachments = copy.attachments.map(stripAttachment);
+  if (copy.attachment !== undefined) copy.attachment = stripAttachment(copy.attachment);
+  return copy as T;
+}
+
+export function listResult<T>(r: ListResult<T>, trim?: (t: T) => T, hint?: string): ToolResult {
   const out: Record<string, unknown> = {
     items: trim ? r.items.map(trim) : r.items,
     total: r.total,
     truncated: r.truncated,
     scanned: r.scanned,
   };
-  if (r.truncated) out.hint = "More records exist; narrow the date range or raise limit (max 1000).";
+  if (r.truncated) out.hint = hint ?? "More records exist; narrow the date range or raise limit (max 1000).";
   return jsonResult(out);
 }
 
