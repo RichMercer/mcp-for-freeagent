@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ListResult, Query } from "../freeagent/client";
 import { FreeAgentError } from "../freeagent/errors";
-import { toId } from "../freeagent/ids";
+import { toId, toResourceUrl } from "../freeagent/ids";
 import type { ToolContext, ToolResult } from "./types";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -33,8 +33,28 @@ export function jsonResult(value: unknown): ToolResult {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
 
+// Thrown for bad caller input; its message is safe to show to the user.
+export class InvalidInputError extends Error {}
+
+export const refParam = (description: string) => z.union([z.string(), z.number()]).optional().describe(description);
+
+export function resourceFilter(
+  ctx: ToolContext,
+  collection: string,
+  value: string | number | undefined,
+  label: string,
+): string | undefined {
+  if (value === undefined) return undefined;
+  try {
+    return toResourceUrl(ctx.env, collection, value);
+  } catch {
+    throw new InvalidInputError(`That ${label} is not a valid FreeAgent ID or URL.`);
+  }
+}
+
 export function errorResult(err: unknown): ToolResult {
-  const message = err instanceof FreeAgentError ? err.message : "Unexpected error";
+  const message =
+    err instanceof FreeAgentError || err instanceof InvalidInputError ? err.message : "Unexpected error";
   return { content: [{ type: "text", text: message }], isError: true };
 }
 
@@ -65,7 +85,7 @@ export async function getOrList(ctx: ToolContext, spec: GetOrListSpec): Promise<
     try {
       id = toId(spec.id);
     } catch {
-      return { content: [{ type: "text", text: "That ID is not a valid FreeAgent ID or URL." }], isError: true };
+      return errorResult(new InvalidInputError("That ID is not a valid FreeAgent ID or URL."));
     }
     const body = await ctx.client.get<Record<string, unknown>>(`${spec.path}/${id}`);
     return jsonResult(body !== null && typeof body === "object" && spec.singularKey in body ? body[spec.singularKey] : body);

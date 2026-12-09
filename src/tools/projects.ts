@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { toResourceUrl } from "../freeagent/ids";
-import { getOrList, idParam, limitParam, updatedSinceParam } from "./common";
+import { getOrList, idParam, limitParam, updatedSinceParam, refParam, resourceFilter } from "./common";
 import type { ToolDef } from "./types";
 
 const shape = {
@@ -10,8 +9,8 @@ const shape = {
     .string()
     .optional()
     .describe("Projects: active, completed, cancelled or hidden. Tasks: all (default), active, completed or hidden."),
-  contact: z.union([z.string(), z.number()]).optional().describe("Projects only: contact ID or URL."),
-  project: z.union([z.string(), z.number()]).optional().describe("Tasks only: project ID or URL."),
+  contact: refParam("Projects only: contact ID or URL."),
+  project: refParam("Tasks only: project ID or URL."),
   sort: z
     .string()
     .optional()
@@ -39,7 +38,7 @@ export const projectsTool: ToolDef<typeof shape> = {
           view,
           sort,
           updated_since,
-          project: project === undefined ? undefined : toResourceUrl(ctx.env, "projects", project),
+          project: resourceFilter(ctx, "projects", project, "project"),
         },
         limit,
       });
@@ -52,7 +51,7 @@ export const projectsTool: ToolDef<typeof shape> = {
       query: {
         view,
         sort,
-        contact: contact === undefined ? undefined : toResourceUrl(ctx.env, "contacts", contact),
+        contact: resourceFilter(ctx, "contacts", contact, "contact"),
       },
       limit,
     });

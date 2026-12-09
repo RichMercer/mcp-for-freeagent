@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { toResourceUrl } from "../freeagent/ids";
-import { dateParams, getOrList, idParam, limitParam, updatedSinceParam } from "./common";
+import { dateParams, getOrList, idParam, limitParam, updatedSinceParam, refParam, resourceFilter } from "./common";
 import type { ToolDef } from "./types";
 
 const shape = {
@@ -12,8 +11,8 @@ const shape = {
     .describe(
       "Credit notes only: all (default), recent_open_or_overdue, open, overdue, open_or_overdue, draft, refunded, last_N_months (for example last_3_months).",
     ),
-  contact: z.union([z.string(), z.number()]).optional().describe("Credit notes only: contact ID or URL."),
-  project: z.union([z.string(), z.number()]).optional().describe("Credit notes only: project ID or URL."),
+  contact: refParam("Credit notes only: contact ID or URL."),
+  project: refParam("Credit notes only: project ID or URL."),
   sort: z
     .string()
     .regex(/^-?(created_at|updated_at)$/, "Use created_at or updated_at, optionally prefixed with -")
@@ -49,8 +48,8 @@ export const creditNotesTool: ToolDef<typeof shape> = {
       id: a.id,
       query: {
         view: a.view,
-        contact: a.contact === undefined ? undefined : toResourceUrl(ctx.env, "contacts", a.contact),
-        project: a.project === undefined ? undefined : toResourceUrl(ctx.env, "projects", a.project),
+        contact: resourceFilter(ctx, "contacts", a.contact, "contact"),
+        project: resourceFilter(ctx, "projects", a.project, "project"),
         sort: a.sort,
         nested_credit_note_items: a.nested_credit_note_items,
         updated_since: a.updated_since,

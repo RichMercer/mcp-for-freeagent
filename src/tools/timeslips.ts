@@ -1,16 +1,14 @@
 import { z } from "zod";
-import { toResourceUrl } from "../freeagent/ids";
-import { dateParams, getOrList, idParam, limitParam, updatedSinceParam } from "./common";
+import { dateParams, getOrList, idParam, limitParam, updatedSinceParam, refParam, resourceFilter } from "./common";
 import type { ToolDef } from "./types";
 
-const ref = (what: string) => z.union([z.string(), z.number()]).optional().describe(`${what} ID or URL.`);
 
 const shape = {
   id: idParam,
   view: z.enum(["all", "unbilled", "running"]).optional().describe("all (default), unbilled or running timers."),
-  user: ref("User"),
-  task: ref("Task"),
-  project: ref("Project"),
+  user: refParam("User ID or URL."),
+  task: refParam("Task ID or URL."),
+  project: refParam("Project ID or URL."),
   ...dateParams,
   updated_since: updatedSinceParam,
   limit: limitParam,
@@ -33,9 +31,9 @@ export const timeslipsTool: ToolDef<typeof shape> = {
         from_date,
         to_date,
         updated_since,
-        user: user === undefined ? undefined : toResourceUrl(ctx.env, "users", user),
-        task: task === undefined ? undefined : toResourceUrl(ctx.env, "tasks", task),
-        project: project === undefined ? undefined : toResourceUrl(ctx.env, "projects", project),
+        user: resourceFilter(ctx, "users", user, "user"),
+        task: resourceFilter(ctx, "tasks", task, "task"),
+        project: resourceFilter(ctx, "projects", project, "project"),
       },
       limit,
     }),

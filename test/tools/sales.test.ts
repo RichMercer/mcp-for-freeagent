@@ -52,6 +52,20 @@ describe("sales tools", () => {
     expect(calls[0]!.searchParams.get("project")).toBe(`${SB}/projects/3`);
   });
 
+  it("projects kind tasks works without a project", async () => {
+    const { res, calls } = await call("projects", { kind: "tasks" }, { "/tasks": { tasks: [] } });
+    expect(res.isError).toBeUndefined();
+    expect(calls[0]!.pathname).toBe("/v2/tasks");
+    expect(calls[0]!.searchParams.has("project")).toBe(false);
+  });
+
+  it.each(["abc/def", "https://evil.example/v2/contacts/1"])("rejects invalid contact %s without calling the API", async (bad) => {
+    const { res, calls } = await call("invoices", { contact: bad }, { "/invoices": { invoices: [] } });
+    expect(res.isError).toBe(true);
+    expect(res.content[0]!.text).toBe("That contact is not a valid FreeAgent ID or URL.");
+    expect(calls).toHaveLength(0);
+  });
+
   it("projects lists projects by default with contact", async () => {
     const { calls } = await call("projects", { contact: "2", view: "active" }, { "/projects": { projects: [] } });
     expect(calls[0]!.pathname).toBe("/v2/projects");
