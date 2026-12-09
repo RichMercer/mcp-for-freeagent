@@ -1,6 +1,7 @@
 import { SELF, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env as workerEnv } from "cloudflare:workers";
-import worker, { apiHandler } from "../src/index";
+import { apiHandler } from "../src/api-handler";
+import worker from "../src/index";
 import type { Env, GrantProps } from "../src/auth/types";
 import { userIdFor } from "../src/auth/types";
 import { grantProps, realHelpers } from "./auth/helpers";
@@ -257,6 +258,45 @@ describe("MCP endpoint end to end", () => {
     expect((await helpers.listUserGrants(userId)).items).toHaveLength(0);
     const after = await mcp(token, "tools/list");
     expect(after.status).toBe(401);
+  });
+
+  it("a grant lasts 90 days from the code exchange, before any refresh", async () => {
+    const props = freshProps();
+    const before = Math.floor(Date.now() / 1000);
+    await obtainToken(props);
+    const grants = (await realHelpers().listUserGrants(await userIdFor(props.userUrl))).items;
+    expect(grants).toHaveLength(1);
+    const ninetyDays = 90 * 24 * 60 * 60;
+    expect(grants[0].expiresAt).toBeGreaterThanOrEqual(before + ninetyDays);
+    expect(grants[0].expiresAt).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + ninetyDays);
+  });
+
+  it("disconnect confirms when the grant is already gone", async () => {
+    const revokeGrant = vi.fn(async () => undefined);
+    const env = {
+      ...(workerEnv as unknown as Env),
+      OAUTH_PROVIDER: { unwrapToken: async () => null, revokeGrant },
+    } as unknown as Env;
+    const ctx = Object.assign(createExecutionContext(), {
+      props: freshProps(),
+      auth: { token: "u:g:s", audience: `${BASE}/mcp`, scope: ["read"], clientId: "c" },
+    });
+    const request = new Request(`${BASE}/mcp`, {
+      method: "POST",
+      headers: {
+        Host: "mcp.example",
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-06-18",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "disconnect", arguments: {} } }),
+    });
+    const res = await apiHandler.fetch(request, env, ctx);
+    expect(res.status).toBe(200);
+    const result = await rpcResult<{ content: { text: string }[]; isError?: boolean }>(res);
+    expect(result.isError).toBeFalsy();
+    expect(JSON.parse(result.content[0].text)).toEqual({ disconnected: true });
+    expect(revokeGrant).not.toHaveBeenCalled();
   });
 
   it("disconnect only revokes the caller's grant, not the same user's other grants", async () => {
