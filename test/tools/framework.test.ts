@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { runTool } from "../../src/mcp";
 import { getOrList, listResult } from "../../src/tools/common";
 import { tools } from "../../src/tools/registry";
@@ -15,6 +16,35 @@ describe("tool registry", () => {
     for (const t of tools) {
       expect(t.annotations.readOnlyHint).toBe(t.name !== "disconnect");
     }
+  });
+
+  it("publishes input schemas where every property has a single type", () => {
+    // A `type` array such as ["string","number"] is legal JSON Schema but is
+    // refused or mishandled by clients that map tools onto a single-type dialect.
+    const arrayTypes: string[] = [];
+    const walk = (node: unknown, path: string): void => {
+      if (Array.isArray(node)) return node.forEach((n, i) => walk(n, `${path}[${i}]`));
+      if (!node || typeof node !== "object") return;
+      for (const [k, v] of Object.entries(node)) {
+        if (k === "type" && Array.isArray(v)) arrayTypes.push(path);
+        walk(v, `${path}.${k}`);
+      }
+    };
+    for (const t of tools) {
+      walk(z.toJSONSchema(z.object(t.inputSchema), { io: "input" }), t.name);
+    }
+    expect(arrayTypes).toEqual([]);
+  });
+
+  it("still accepts a numeric ID and reference filter", async () => {
+    // The MCP SDK validates arguments against the published schema before the handler runs.
+    const bills = tools.find((t) => t.name === "bills")!;
+    const args = z.object(bills.inputSchema).parse({ id: 9, contact: 12 });
+    expect(args).toMatchObject({ id: "9", contact: "12" });
+    const { fetch, calls } = mockFreeAgent({ "/bills/9": { bill: { url: "u" } } });
+    const res = await runTool(bills, args, makeCtx(fetch));
+    expect(res.isError).toBeUndefined();
+    expect(calls[0]!.pathname).toBe("/v2/bills/9");
   });
 
   it("marks disconnect destructive so clients ask before running it", () => {

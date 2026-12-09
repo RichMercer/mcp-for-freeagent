@@ -4,6 +4,21 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # Type checking and linting move together: typescript-eslint declares a
+      # narrow peer range for typescript.
+      typescript-tooling:
+        patterns:
+          - "typescript"
+          - "typescript-eslint"
+          - "@typescript-eslint/*"
+          - "eslint"
+          - "@eslint/*"
+    ignore:
+      # Raise typescript by hand once typescript-eslint supports the new version;
+      # until then Dependabot cannot resolve the peer dependency.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -227,11 +227,15 @@ describe("MCP endpoint end to end", () => {
     const token = await obtainToken(freshProps());
     const res = await mcp(token, "tools/list");
     expect(res.status).toBe(200);
-    const result = await rpcResult<{ tools: { name: string }[] }>(res);
+    const result = await rpcResult<{ tools: { name: string; inputSchema: unknown }[] }>(res);
     const names = result.tools.map((t) => t.name);
     expect(names).toHaveLength(22);
     expect(names).toContain("bank_transactions");
     expect(names).toContain("disconnect");
+    // Every published property has a single `type`, so single-type clients accept the tools.
+    expect(JSON.stringify(result.tools.map((t) => t.inputSchema))).not.toMatch(/"type":\[/);
+    const bills = result.tools.find((t) => t.name === "bills")!.inputSchema as { properties: Record<string, unknown> };
+    expect(bills.properties.id).toMatchObject({ type: "string" });
   });
 
   it("calls FreeAgent with the grant's access token and the sandbox base URL", async () => {

@@ -1,10 +1,9 @@
-import { z } from "zod";
-import { errorResult, InvalidInputError, jsonResult } from "./common";
+import { errorResult, idString, InvalidInputError, jsonResult } from "./common";
 import { toId } from "../freeagent/ids";
 import type { ToolDef } from "./types";
 
 const shape = {
-  id: z.union([z.string(), z.number()]).describe("Attachment ID or resource URL."),
+  id: idString().describe("Attachment ID or resource URL."),
 };
 
 export const attachmentsTool: ToolDef<typeof shape> = {
