@@ -2,7 +2,6 @@ import { z } from "zod";
 import { dateParams, getOrList, idParam, limitParam, updatedSinceParam, refParam, resourceFilter } from "./common";
 import type { ToolDef } from "./types";
 
-
 const shape = {
   id: idParam,
   view: z.enum(["all", "unbilled", "running"]).optional().describe("all (default), unbilled or running timers."),
