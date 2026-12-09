@@ -13,6 +13,24 @@ export const rate = () =>
 
 export const date = () => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 
+// FreeAgent's bills and expenses docs omit Monthly from this list; its recurring invoices docs include it.
+const RECURRING = ["Weekly", "Two Weekly", "Four Weekly", "Monthly", "Two Monthly", "Quarterly", "Biannually", "Annually", "2-Yearly"] as const;
+
+export const recurring = (what: string) =>
+  z
+    .enum(RECURRING)
+    .describe(`How often FreeAgent creates this ${what} again: Weekly, Two Weekly, Four Weekly, Monthly, Two Monthly, Quarterly, Biannually, Annually or 2-Yearly.`);
+
+export const recurringEndDate = (what: string) =>
+  date().describe(`When the ${what} stops repeating, YYYY-MM-DD. Leave out to repeat with no end date.`);
+
+export const ecStatus = () =>
+  z
+    .enum(["UK/Non-EC", "EC Goods", "EC Services", "Reverse Charge"])
+    .describe("VAT status for reporting: UK/Non-EC, EC Goods, EC Services or Reverse Charge.");
+
+export const salesTaxStatus = () => z.enum(["TAXABLE", "EXEMPT", "OUT_OF_SCOPE"]).describe("TAXABLE, EXEMPT or OUT_OF_SCOPE.");
+
 // Converts an ID or resource URL to a full resource URL; undefined passes through.
 export function ref(
   ctx: ToolContext,

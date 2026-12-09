@@ -4,11 +4,15 @@ import type { ToolContext, ToolDef } from "../types";
 import { attachmentInput, toFreeAgentAttachment } from "./attachment";
 import {
   date,
+  ecStatus,
   money,
   rate,
   recordResult,
+  recurring,
+  recurringEndDate,
   ref,
   requireSomeField,
+  salesTaxStatus,
   WRITE_CREATE,
   WRITE_UPDATE,
 } from "./fields";
@@ -35,6 +39,12 @@ const mileageInput = z.strictObject({
     .string()
     .optional()
     .describe("Engine size band, e.g. 1401-2000cc."),
+  reclaim: z
+    .boolean()
+    .optional()
+    .describe(
+      "Reclaim the mileage at HMRC approved rates (default true). Set false only to record the miles for rebilling without paying the claimant.",
+    ),
 });
 
 const fields = {
@@ -50,6 +60,8 @@ const fields = {
     "Mileage claim. Give this instead of category and gross_value.",
   ),
   sales_tax_rate: rate().describe("Sales tax rate as a percentage, e.g. 20."),
+  sales_tax_status: salesTaxStatus(),
+  ec_status: ecStatus(),
   manual_sales_tax_amount: money().describe(
     "Sales tax amount to use instead of the calculated one, e.g. 2.08.",
   ),
@@ -61,6 +73,8 @@ const fields = {
   project: idString().describe(
     "Project ID or resource URL. Use projects to find it.",
   ),
+  recurring: recurring("expense"),
+  recurring_end_date: recurringEndDate("expense"),
 };
 
 const createShape = {
@@ -79,6 +93,10 @@ const createShape = {
   currency: fields.currency.optional(),
   receipt_reference: fields.receipt_reference.optional(),
   project: fields.project.optional(),
+  sales_tax_status: fields.sales_tax_status.optional(),
+  ec_status: fields.ec_status.optional(),
+  recurring: fields.recurring.optional(),
+  recurring_end_date: fields.recurring_end_date.optional(),
   attachment: attachmentInput
     .optional()
     .describe("Optional receipt to attach, sent in the same request."),
@@ -98,6 +116,10 @@ const updateShape = {
   currency: fields.currency.optional(),
   receipt_reference: fields.receipt_reference.optional(),
   project: fields.project.optional(),
+  sales_tax_status: fields.sales_tax_status.optional(),
+  ec_status: fields.ec_status.optional(),
+  recurring: fields.recurring.optional(),
+  recurring_end_date: fields.recurring_end_date.optional(),
 };
 
 type Args = Record<string, unknown>;
@@ -123,6 +145,8 @@ function expenseBody(ctx: ToolContext, a: Args, keys: string[]): Args {
       out.vehicle_type = m.vehicle_type;
       if (m.engine_type !== undefined) out.engine_type = m.engine_type;
       if (m.engine_size !== undefined) out.engine_size = m.engine_size;
+      // FreeAgent defaults to 0 (rebill only, nothing reclaimed); 1 reclaims at AMAP rates.
+      out.reclaim_mileage = m.reclaim === false ? 0 : 1;
     } else out[k] = v;
   }
   return out;
@@ -142,7 +166,7 @@ function refuseBoth(a: Args): void {
 export const createExpenseTool: ToolDef<typeof createShape> = {
   name: "create_expense",
   description:
-    "Creates a new expense in FreeAgent, for the connected user unless user is given, and optionally attaches a receipt in the same request. Give category and gross_value, or mileage for a mileage claim. Cannot delete expenses. Use categories and users to find the IDs.",
+    "Creates a new expense in FreeAgent, for the connected user unless user is given, and optionally attaches a receipt in the same request. Give category and gross_value, or mileage for a mileage claim (reclaimed at HMRC approved rates unless reclaim is false). Can be set to repeat. Cannot delete expenses. Use categories and users to find the IDs.",
   inputSchema: createShape,
   annotations: WRITE_CREATE,
   write: true,

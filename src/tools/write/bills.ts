@@ -3,26 +3,28 @@ import { InvalidInputError, idString, pathId } from "../common";
 import { toId } from "../../freeagent/ids";
 import type { ToolContext, ToolDef } from "../types";
 import { attachmentInput, toFreeAgentAttachment } from "./attachment";
-import { date, money, rate, recordResult, ref, requireSomeField, WRITE_CREATE } from "./fields";
+import { date, ecStatus, money, rate, recordResult, recurring, recurringEndDate, ref, requireSomeField, salesTaxStatus, WRITE_CREATE } from "./fields";
 
 const itemFields = {
   description: z.string().min(1).describe("What the item is for."),
   total_value: money().describe("Total value of the item as a decimal amount, e.g. 120.00."),
   category: idString().describe("Category nominal code or resource URL, e.g. 285. Use categories to find it."),
   sales_tax_rate: rate().describe("Sales tax rate as a percentage, e.g. 20."),
-  sales_tax_status: z.enum(["TAXABLE", "EXEMPT", "OUT_OF_SCOPE"]).describe("TAXABLE, EXEMPT or OUT_OF_SCOPE."),
+  sales_tax_status: salesTaxStatus(),
+  manual_sales_tax_amount: money().describe("Sales tax amount to use instead of the calculated one, e.g. 20.01, so it matches the supplier's invoice."),
   quantity: rate().describe("Quantity, e.g. 1 or 2.5."),
   unit: z.string().describe("Unit of the quantity, e.g. hours."),
   project: idString().describe("Project ID or resource URL. Use projects to find it."),
 };
 
-const ITEM_KEYS = ["description", "total_value", "category", "sales_tax_rate", "sales_tax_status", "quantity", "unit", "project"];
+const ITEM_KEYS = ["description", "total_value", "category", "sales_tax_rate", "sales_tax_status", "manual_sales_tax_amount", "quantity", "unit", "project"];
 
 const createItem = z.strictObject({
   ...itemFields,
   category: itemFields.category.optional(),
   sales_tax_rate: itemFields.sales_tax_rate.optional(),
   sales_tax_status: itemFields.sales_tax_status.optional(),
+  manual_sales_tax_amount: itemFields.manual_sales_tax_amount.optional(),
   quantity: itemFields.quantity.optional(),
   unit: itemFields.unit.optional(),
   project: itemFields.project.optional(),
@@ -35,6 +37,7 @@ const updateItem = z.strictObject({
   category: itemFields.category.optional(),
   sales_tax_rate: itemFields.sales_tax_rate.optional(),
   sales_tax_status: itemFields.sales_tax_status.optional(),
+  manual_sales_tax_amount: itemFields.manual_sales_tax_amount.optional(),
   quantity: itemFields.quantity.optional(),
   unit: itemFields.unit.optional(),
   project: itemFields.project.optional(),
@@ -52,10 +55,12 @@ const billFields = {
   comments: z.string().describe("Comments on the bill."),
   project: idString().describe("Project ID or resource URL. Use projects to find it."),
   input_total_values_inc_tax: z.boolean().describe("True if item total_value amounts include sales tax."),
-  ec_status: z.enum(["UK/Non-EC", "EC Goods", "EC Services", "Reverse Charge"]).describe("UK/Non-EC, EC Goods, EC Services or Reverse Charge."),
+  ec_status: ecStatus(),
+  recurring: recurring("bill"),
+  recurring_end_date: recurringEndDate("bill"),
 };
 
-const OPTIONAL_KEYS = ["payment_reference", "currency", "comments", "project", "input_total_values_inc_tax", "ec_status"];
+const OPTIONAL_KEYS = ["payment_reference", "currency", "comments", "project", "input_total_values_inc_tax", "ec_status", "recurring", "recurring_end_date"];
 
 type Args = Record<string, unknown>;
 
@@ -98,13 +103,15 @@ const createShape = {
   project: billFields.project.optional(),
   input_total_values_inc_tax: billFields.input_total_values_inc_tax.optional(),
   ec_status: billFields.ec_status.optional(),
+  recurring: billFields.recurring.optional(),
+  recurring_end_date: billFields.recurring_end_date.optional(),
   attachment: attachmentInput.optional().describe("Optional file to attach (for example the supplier's invoice), sent in the same request."),
 };
 
 export const createBillTool: ToolDef<typeof createShape> = {
   name: "create_bill",
   description:
-    "Creates a new bill from a supplier in FreeAgent, with 1 to 40 items, and optionally attaches a file in the same request. Cannot delete bills. Use contacts and categories to find the IDs.",
+    "Creates a new bill from a supplier in FreeAgent, with 1 to 40 items, optionally set to repeat, and optionally attaches a file in the same request. Cannot delete bills. Use contacts and categories to find the IDs.",
   inputSchema: createShape,
   annotations: WRITE_CREATE,
   write: true,
@@ -131,6 +138,8 @@ const updateShape = {
   project: billFields.project.optional(),
   input_total_values_inc_tax: billFields.input_total_values_inc_tax.optional(),
   ec_status: billFields.ec_status.optional(),
+  recurring: billFields.recurring.optional(),
+  recurring_end_date: billFields.recurring_end_date.optional(),
 };
 
 const BAD_ITEM_URL = "That bill item URL is not a FreeAgent URL.";
