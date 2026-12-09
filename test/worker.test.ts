@@ -4,6 +4,9 @@ import { apiHandler } from "../src/api-handler";
 import worker from "../src/index";
 import type { Env, GrantProps } from "../src/auth/types";
 import { userIdFor } from "../src/auth/types";
+import { z } from "zod";
+import type { ToolDef } from "../src/tools/types";
+import { writeTools } from "../src/tools/write/registry";
 import { grantProps, realHelpers } from "./auth/helpers";
 
 const BASE = "https://mcp.example";
@@ -128,11 +131,11 @@ afterEach(() => {
 });
 
 describe("Worker discovery and auth", () => {
-  it("serves OAuth authorization server metadata with scope read", async () => {
+  it("metadata advertises scopes_supported [\"read\", \"write\"]", async () => {
     const res = await self("/.well-known/oauth-authorization-server");
     expect(res.status).toBe(200);
     const meta = (await res.json()) as Record<string, unknown>;
-    expect(meta.scopes_supported).toContain("read");
+    expect(meta.scopes_supported).toEqual(["read", "write"]);
     expect(meta.authorization_endpoint).toBe(`${BASE}/authorize`);
     expect(meta.token_endpoint).toBe(`${BASE}/token`);
     expect(meta.registration_endpoint).toBe(`${BASE}/register`);
@@ -146,6 +149,7 @@ describe("Worker discovery and auth", () => {
     const meta = (await res.json()) as Record<string, unknown>;
     expect(meta.resource).toBe(`${BASE}/mcp`);
     expect(meta.authorization_servers).toEqual([BASE]);
+    // The library publishes requiredScopes here; write is optional, so only read is required.
     expect(meta.scopes_supported).toEqual(["read"]);
   });
 
@@ -219,6 +223,176 @@ describe("Worker configuration errors", () => {
     const res = await call({ PUBLIC_URL: `${BASE}/` }, "/.well-known/oauth-protected-resource/mcp");
     expect(res.status).toBe(200);
     expect(((await res.json()) as { resource: string }).resource).toBe(`${BASE}/mcp`);
+  });
+});
+
+describe("Write access", () => {
+  const baseEnv = workerEnv as unknown as Env;
+  const STUB = "stub_write_e2e";
+  const stubHandler = vi.fn(async () => ({ content: [{ type: "text" as const, text: "stub ran" }] }));
+  // A stand-in write tool, registered for this block only, so the gate is exercised before real write tools
+  // exist. The Worker is called through the imported module, so it sees the same writeTools array.
+  const stub: ToolDef<{ name: z.ZodString }> = {
+    name: STUB,
+    description: "stub",
+    inputSchema: { name: z.string() },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    write: true,
+    handler: stubHandler,
+  };
+
+  beforeAll(() => {
+    writeTools.push(stub);
+  });
+
+  afterAll(() => {
+    writeTools.splice(writeTools.indexOf(stub), 1);
+  });
+
+  beforeEach(() => {
+    stubHandler.mockClear();
+  });
+
+  // Sends one JSON-RPC request through the Worker with ENABLE_WRITE_TOOLS set to the given value.
+  async function rpc(
+    token: string,
+    enableWriteTools: string | undefined,
+    method: string,
+    params: Record<string, unknown> = {},
+  ): Promise<Response> {
+    const env = { ...baseEnv, ENABLE_WRITE_TOOLS: enableWriteTools } as Env;
+    const ctx = createExecutionContext();
+    const request = new Request(`${BASE}/mcp`, {
+      method: "POST",
+      headers: {
+        Host: "mcp.example",
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-06-18",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params }),
+    });
+    const res = await worker.fetch!(request as Request<unknown, IncomingRequestCfProperties>, env, ctx);
+    await waitOnExecutionContext(ctx);
+    return res;
+  }
+
+  async function listTools(token: string, enableWriteTools: string | undefined): Promise<string[]> {
+    const res = await rpc(token, enableWriteTools, "tools/list");
+    expect(res.status).toBe(200);
+    const result = await rpcResult<{ tools: { name: string }[] }>(res);
+    return result.tools.map((t) => t.name);
+  }
+
+  // A tools/call is refused either as a JSON-RPC error or as an isError result.
+  async function callRefused(res: Response): Promise<boolean> {
+    try {
+      const result = await rpcResult<{ isError?: boolean }>(res);
+      return result.isError === true;
+    } catch {
+      return true;
+    }
+  }
+
+  it("a write grant with ENABLE_WRITE_TOOLS \"true\" lists 22 read tools plus every write tool", async () => {
+    const token = await obtainToken(freshProps({ access: "write" }), ["read", "write"]);
+    const names = await listTools(token, "true");
+    expect(names).toContain(STUB);
+    expect(names).toHaveLength(22 + writeTools.length);
+    for (const t of writeTools) expect(names).toContain(t.name);
+  });
+
+  it("a read grant with the switch on lists only the 22 read tools", async () => {
+    const token = await obtainToken(freshProps(), ["read"]);
+    const names = await listTools(token, "true");
+    expect(names).not.toContain(STUB);
+    expect(names).toHaveLength(22);
+  });
+
+  it("a write grant with the switch off lists only the 22 read tools", async () => {
+    const token = await obtainToken(freshProps({ access: "write" }), ["read", "write"]);
+    for (const value of ["false", undefined, "", "TRUE", "1"]) {
+      const names = await listTools(token, value);
+      expect(names).not.toContain(STUB);
+      expect(names).toHaveLength(22);
+    }
+  });
+
+  it("a grant with access \"write\" but only the read scope lists only the 22 read tools", async () => {
+    const token = await obtainToken(freshProps({ access: "write" }), ["read"]);
+    const names = await listTools(token, "true");
+    expect(names).not.toContain(STUB);
+    expect(names).toHaveLength(22);
+  });
+
+  it("a write scope without access \"write\" in the props lists only the 22 read tools", async () => {
+    const token = await obtainToken(freshProps(), ["read", "write"]);
+    const names = await listTools(token, "true");
+    expect(names).not.toContain(STUB);
+    expect(names).toHaveLength(22);
+  });
+
+  it("existing phase 1 props ({access: \"read\", grantVersion: 1}) still work", async () => {
+    const token = await obtainToken(freshProps({ access: "read", grantVersion: 1 }));
+    const names = await listTools(token, "true");
+    expect(names).not.toContain(STUB);
+    expect(names).toHaveLength(22);
+  });
+
+  it("with the switch off, calling a write tool by name is refused and FreeAgent is not contacted", async () => {
+    const token = await obtainToken(freshProps({ access: "write" }), ["read", "write"]);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const res = await rpc(token, "false", "tools/call", { name: STUB, arguments: { name: "x" } });
+    expect(res.status).toBe(200);
+    expect(await callRefused(res)).toBe(true);
+    expect(stubHandler).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("with write access, a write tool call runs the handler", async () => {
+    const token = await obtainToken(freshProps({ access: "write" }), ["read", "write"]);
+    const res = await rpc(token, "true", "tools/call", { name: STUB, arguments: { name: "x" } });
+    const result = await rpcResult<{ isError?: boolean; content: { text: string }[] }>(res);
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0]!.text).toBe("stub ran");
+    expect(stubHandler).toHaveBeenCalledOnce();
+  });
+
+  it("a write grant can call create_contact end to end and FreeAgent receives a POST with the grant's token", async () => {
+    const seen: { method: string; url: string; auth: string | null; body: unknown }[] = [];
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      if (!request.url.startsWith("https://api.sandbox.freeagent.com/")) return realFetch(input, init);
+      seen.push({
+        method: request.method,
+        url: request.url,
+        auth: request.headers.get("Authorization"),
+        body: await request.json(),
+      });
+      return Response.json({ contact: { url: "https://api.sandbox.freeagent.com/v2/contacts/1", organisation_name: "Acme" } });
+    });
+    const token = await obtainToken(freshProps({ access: "write", accessToken: "fa-access-write" }), ["read", "write"]);
+    const res = await rpc(token, "true", "tools/call", { name: "create_contact", arguments: { organisation_name: "Acme" } });
+    const result = await rpcResult<{ isError?: boolean; content: { text: string }[] }>(res);
+    expect(result.isError).toBeFalsy();
+    expect(result.content[0]!.text).toContain("Acme");
+    expect(seen).toEqual([
+      {
+        method: "POST",
+        url: "https://api.sandbox.freeagent.com/v2/contacts",
+        auth: "Bearer fa-access-write",
+        body: { contact: { organisation_name: "Acme" } },
+      },
+    ]);
+  });
+
+  it("with write access, a write tool call with an unknown argument is rejected before the handler", async () => {
+    const token = await obtainToken(freshProps({ access: "write" }), ["read", "write"]);
+    const res = await rpc(token, "true", "tools/call", { name: STUB, arguments: { name: "x", extra: 1 } });
+    expect(await callRefused(res)).toBe(true);
+    expect(stubHandler).not.toHaveBeenCalled();
   });
 });
 
@@ -336,11 +510,14 @@ describe("MCP endpoint end to end", () => {
     expect(res.headers.get("WWW-Authenticate")).toContain('error="insufficient_scope"');
   });
 
-  it("refuses with 401 when the verified grant's props are not a v1 read grant", async () => {
+  it.each([
+    ["grantVersion 2", { grantVersion: 2 }],
+    ["an unknown access value", { access: "admin" }],
+  ])("refuses with 401 when the verified grant's props are not a v1 grant: %s", async (_name, overrides) => {
     // The token endpoint already refuses such grants, so this drives the API handler directly.
     const ctx = Object.assign(createExecutionContext(), {
-      props: { ...freshProps(), grantVersion: 2 },
-      auth: { token: "u:g:s", audience: `${BASE}/mcp`, scope: ["read"], clientId: "c" },
+      props: { ...freshProps(), ...overrides },
+      auth: { token: "u:g:s", audience: `${BASE}/mcp`, scope: ["read", "write"], clientId: "c" },
     });
     const res = await apiHandler.fetch(new Request(`${BASE}/mcp`, { method: "POST" }), workerEnv as unknown as Env, ctx);
     expect(res.status).toBe(401);

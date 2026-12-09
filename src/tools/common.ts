@@ -125,3 +125,11 @@ export async function getOrList(ctx: ToolContext, spec: GetOrListSpec): Promise<
   const result = await ctx.client.list<unknown>(spec.path, spec.collectionKey, spec.query, spec.limit);
   return listResult(result, spec.trim);
 }
+
+// FreeAgent's documentation shows a single attachment object; an attachments array is accepted as well.
+export function hasAttachment(record: unknown): boolean {
+  if (record === null || typeof record !== "object") return false;
+  const { attachment, attachments } = record as { attachment?: unknown; attachments?: unknown };
+  const single = attachment !== null && typeof attachment === "object" && !Array.isArray(attachment);
+  return single || (Array.isArray(attachments) && attachments.length > 0);
+}

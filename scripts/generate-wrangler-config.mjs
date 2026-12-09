@@ -1,5 +1,5 @@
 // Builds wrangler.generated.jsonc from wrangler.jsonc and deployment variables.
-// Usage: WORKER_NAME=... OAUTH_KV_ID=... PUBLIC_URL=... FREEAGENT_ENV=... npm run config:generate
+// Usage: WORKER_NAME=... OAUTH_KV_ID=... PUBLIC_URL=... FREEAGENT_ENV=... [ENABLE_WRITE_TOOLS=true] npm run config:generate
 // Worker secrets (client ID, client secret, allowlist) are never written here; set them with `wrangler secret put`.
 
 /** Remove JSONC comments and trailing commas without touching string contents. */
@@ -54,7 +54,7 @@ const ENVIRONMENTS = ["production", "sandbox"];
 
 /**
  * @param {Record<string, any>} base parsed wrangler.jsonc
- * @param {{ WORKER_NAME?: string; OAUTH_KV_ID?: string; PUBLIC_URL?: string; FREEAGENT_ENV?: string }} vars
+ * @param {{ WORKER_NAME?: string; OAUTH_KV_ID?: string; PUBLIC_URL?: string; FREEAGENT_ENV?: string; ENABLE_WRITE_TOOLS?: string }} vars
  */
 export function generateConfig(base, vars) {
   for (const key of ["WORKER_NAME", "OAUTH_KV_ID", "PUBLIC_URL", "FREEAGENT_ENV"]) {
@@ -63,6 +63,11 @@ export function generateConfig(base, vars) {
   const { WORKER_NAME, OAUTH_KV_ID, PUBLIC_URL, FREEAGENT_ENV } = vars;
   if (!ENVIRONMENTS.includes(FREEAGENT_ENV)) {
     throw new Error(`FREEAGENT_ENV must be "production" or "sandbox", got "${FREEAGENT_ENV}"`);
+  }
+  // An unset GitHub variable arrives as an empty string, so empty or unset means off.
+  const enableWriteTools = vars.ENABLE_WRITE_TOOLS ? vars.ENABLE_WRITE_TOOLS : "false";
+  if (enableWriteTools !== "true" && enableWriteTools !== "false") {
+    throw new Error('ENABLE_WRITE_TOOLS must be "true" or "false"');
   }
   // Same rule as readConfig in src/config.ts, so a value the Worker would refuse fails here, before deploy:
   // after dropping trailing slashes it must be exactly an https origin (lowercase host, no path or query).
@@ -85,7 +90,7 @@ export function generateConfig(base, vars) {
   );
   const rest = { ...config.vars };
   delete rest.ALLOWED_FREEAGENT_EMAILS;
-  config.vars = { ...rest, FREEAGENT_ENV, PUBLIC_URL: publicUrl };
+  config.vars = { ...rest, FREEAGENT_ENV, PUBLIC_URL: publicUrl, ENABLE_WRITE_TOOLS: enableWriteTools };
   return config;
 }
 

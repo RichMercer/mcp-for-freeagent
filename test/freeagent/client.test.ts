@@ -1,5 +1,5 @@
-import { FreeAgentClient } from "../../src/freeagent/client";
-import { FreeAgentError } from "../../src/freeagent/errors";
+import { FreeAgentClient, validationDetail } from "../../src/freeagent/client";
+import { FreeAgentError, messageFor } from "../../src/freeagent/errors";
 import { USER_AGENT } from "../../src/version";
 
 function json(body: unknown, init: ResponseInit = {}): Response {
@@ -189,5 +189,178 @@ describe("FreeAgentClient", () => {
     const e = await caught(client.get("/x"));
     expect(e.message).not.toContain("secret-ish");
     expect(e.message).toBe("FreeAgent returned an unexpected error (status 500). Try again shortly.");
+  });
+});
+
+describe("FreeAgentClient writes", () => {
+  const rejected = (message: string, status = 422) => json({ errors: { error: { message } } }, { status });
+
+  it("post sends JSON with method POST, Content-Type application/json, bearer token and user agent, and returns the parsed body", async () => {
+    const f = vi.fn(async () => json({ contact: { url: "u" } }, { status: 201 }));
+    const { client } = make(f);
+    const out = await client.post("/contacts", { contact: { first_name: "A" } });
+    expect(out).toEqual({ contact: { url: "u" } });
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.sandbox.freeagent.com/v2/contacts");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(JSON.stringify({ contact: { first_name: "A" } }));
+    const h = new Headers(init.headers);
+    expect(h.get("Content-Type")).toBe("application/json");
+    expect(h.get("Authorization")).toBe("Bearer tok");
+    expect(h.get("User-Agent")).toBe(USER_AGENT);
+  });
+
+  it("put sends method PUT to the record path", async () => {
+    const f = vi.fn(async () => json({ bill: {} }));
+    const { client } = make(f);
+    await client.put("/bills/1", { bill: { reference: "x" } });
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.sandbox.freeagent.com/v2/bills/1");
+    expect(init.method).toBe("PUT");
+  });
+
+  it("a 422 with an error message throws kind validation", async () => {
+    const { client } = make(vi.fn(async () => rejected("Reference has already been taken")));
+    const e = await caught(client.post("/bills", {}));
+    expect(e.kind).toBe("validation");
+    expect(e.status).toBe(422);
+    expect(e.message).toBe("FreeAgent rejected the change: Reference has already been taken");
+  });
+
+  it("validationDetail handles errors as an array of {message}, as {field: [strings]}, and as a plain string", () => {
+    expect(validationDetail({ errors: [{ message: "A" }, { message: "B" }, { message: "A" }] })).toBe("A; B");
+    expect(validationDetail({ errors: { name: ["too short", "blank"], ref: ["taken"] } })).toBe("too short; blank; taken");
+    expect(validationDetail({ errors: "plain" })).toBe("plain");
+  });
+
+  it("validationDetail caps the joined text at 500 characters, ending with ..., and returns undefined without errors", () => {
+    const out = validationDetail({ errors: { a: ["x".repeat(600)] } });
+    expect(out).toHaveLength(500);
+    expect(out?.endsWith("...")).toBe(true);
+    expect(validationDetail({ nope: 1 })).toBeUndefined();
+    expect(validationDetail(null)).toBeUndefined();
+    expect(validationDetail({ errors: {} })).toBeUndefined();
+  });
+
+  it("a write 400 or 422 with no extractable message uses the write-specific copy", async () => {
+    const copy = "FreeAgent rejected the change. Check the values and IDs and try again.";
+    const { client } = make(vi.fn(async () => json({ other: 1 }, { status: 422 })));
+    const e = await caught(client.post("/bills", {}));
+    expect(e.kind).toBe("write_rejected");
+    expect(e.message).toBe(copy);
+    const e2 = await caught(make(vi.fn(async () => new Response("<html>", { status: 400 }))).client.put("/bills/1", {}));
+    expect(e2.kind).toBe("write_rejected");
+    expect(e2.message).toBe(copy);
+  });
+
+  it("a 500 on post throws outcome_unknown and fetch is called once", async () => {
+    const f = vi.fn(async () => new Response("secret-ish", { status: 500 }));
+    const e = await caught(make(f).client.post("/bills", {}));
+    expect(e.kind).toBe("outcome_unknown");
+    expect(e.message).toBe(
+      "FreeAgent did not confirm the change (status 500). It may or may not have been made: check with the matching read tool before trying again.",
+    );
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it("a network error on post throws outcome_unknown and is not retried", async () => {
+    const f = vi.fn(async () => {
+      throw new Error("boom");
+    });
+    const e = await caught(make(f).client.post("/bills", {}));
+    expect(e.kind).toBe("outcome_unknown");
+    expect(e.message).toContain("(no response)");
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it("a 429 with Retry-After 2 on post is retried once", async () => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("", { status: 429, headers: { "Retry-After": "2" } }))
+      .mockResolvedValueOnce(json({ ok: true }, { status: 201 }));
+    const { client, sleep } = make(f);
+    expect(await client.post("/bills", {})).toEqual({ ok: true });
+    expect(sleep).toHaveBeenCalledWith(2000);
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it("a 201 with an empty body and a Location on the API host is followed with a GET", async () => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response("", { status: 201, headers: { Location: "https://api.sandbox.freeagent.com/v2/bills/9" } }),
+      )
+      .mockResolvedValueOnce(json({ bill: { id: 9 } }));
+    const out = await make(f).client.post("/bills", {});
+    expect(out).toEqual({ bill: { id: 9 } });
+    const [url, init] = f.mock.calls[1] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.sandbox.freeagent.com/v2/bills/9");
+    expect(init.method ?? "GET").toBe("GET");
+  });
+
+  const ACCEPTED = "FreeAgent accepted the change but its reply could not be read. The change was probably made: check with the matching read tool before trying again.";
+
+  it("a Location on another host throws accepted_unreadable", async () => {
+    const f = vi.fn(async () => new Response("", { status: 201, headers: { Location: "https://evil.example/v2/bills/9" } }));
+    const e = await caught(make(f).client.post("/bills", {}));
+    expect(e.kind).toBe("accepted_unreadable");
+    expect(e.message).toBe(ACCEPTED);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it("an empty 2xx with no Location throws accepted_unreadable", async () => {
+    const f = vi.fn(async () => new Response(null, { status: 204 }));
+    const e = await caught(make(f).client.put("/bills/1", {}));
+    expect(e.kind).toBe("accepted_unreadable");
+    expect(e.message).toBe(ACCEPTED);
+  });
+
+  it("a non-JSON 2xx body throws accepted_unreadable", async () => {
+    const f = vi.fn(async () => new Response("<html>ok</html>", { status: 200 }));
+    const e = await caught(make(f).client.post("/bills", {}));
+    expect(e.kind).toBe("accepted_unreadable");
+    expect(e.message).toBe(ACCEPTED);
+  });
+
+  it.each([404, 429, 500])("a Location GET that fails with %i throws accepted_unreadable", async (status) => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response("", { status: 201, headers: { Location: "https://api.sandbox.freeagent.com/v2/bills/9" } }),
+      )
+      .mockResolvedValueOnce(new Response("{}", { status, headers: status === 429 ? { "Retry-After": "120" } : {} }));
+    const e = await caught(make(f).client.post("/bills", {}));
+    expect(e.kind).toBe("accepted_unreadable");
+    expect(e.message).toBe(ACCEPTED);
+  });
+
+  it("a Location GET that throws a network error throws accepted_unreadable", async () => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response("", { status: 201, headers: { Location: "https://api.sandbox.freeagent.com/v2/bills/9" } }),
+      )
+      .mockRejectedValueOnce(new Error("boom"));
+    const e = await caught(make(f).client.post("/bills", {}));
+    expect(e.kind).toBe("accepted_unreadable");
+  });
+
+  it("a 2xx body whose text cannot be read throws accepted_unreadable", async () => {
+    const res = new Response("x", { status: 200 });
+    vi.spyOn(res, "text").mockRejectedValue(new Error("stream"));
+    const e = await caught(make(vi.fn(async () => res)).client.post("/bills", {}));
+    expect(e.kind).toBe("accepted_unreadable");
+  });
+
+  it("a GET with a non-JSON body still throws upstream", async () => {
+    const e = await caught(make(vi.fn(async () => new Response("<html>", { status: 200 }))).client.get("/bills"));
+    expect(e.kind).toBe("upstream");
+  });
+
+  it("get still maps 422 to the fixed bad_request copy", async () => {
+    const { client } = make(vi.fn(async () => rejected("Reference has already been taken")));
+    const e = await caught(client.get("/bills"));
+    expect(e.kind).toBe("bad_request");
+    expect(e.message).toBe(messageFor("bad_request", 422));
   });
 });

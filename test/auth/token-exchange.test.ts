@@ -77,6 +77,24 @@ describe("tokenExchangeCallback", () => {
     expect(result).toEqual({ accessTokenProps: expected, newProps: expected, accessTokenTTL: 3300 });
   });
 
+  it.each(["write", "read"] as const)("refreshing a %s grant keeps access %j", async (access) => {
+    const { cb } = withFetch(() => json({ access_token: "new-access", refresh_token: "new-refresh", expires_in: 3600 }));
+    const result = (await cb(opts(GrantType.REFRESH_TOKEN, grantProps({ access, expiresAt: NOW })))) as {
+      accessTokenProps: GrantProps;
+      newProps: GrantProps;
+    };
+    expect(result.newProps.access).toBe(access);
+    expect(result.accessTokenProps.access).toBe(access);
+    // The callback never narrows or widens the grant's scope: the library keeps the scope it stored.
+    expect(result).not.toHaveProperty("accessTokenScope");
+  });
+
+  it("a write grant whose upstream token is still fresh keeps its stored props", async () => {
+    const { cb } = withFetch(() => json({}));
+    const result = await cb(opts(GrantType.REFRESH_TOKEN, grantProps({ access: "write", expiresAt: NOW + 3_600_000 })));
+    expect(result).toEqual({ accessTokenTTL: 3300 });
+  });
+
   it("refresh grant keeps the old refresh token when FreeAgent does not rotate it", async () => {
     const { cb } = withFetch(() => json({ access_token: "new-access", expires_in: 3600 }));
     const result = await cb(opts(GrantType.REFRESH_TOKEN, grantProps({ expiresAt: NOW - 1 })));

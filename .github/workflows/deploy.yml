@@ -36,6 +36,7 @@ jobs:
           OAUTH_KV_ID: ${{ vars.OAUTH_KV_ID }}
           PUBLIC_URL: ${{ vars.PUBLIC_URL }}
           FREEAGENT_ENV: ${{ vars.FREEAGENT_ENV }}
+          ENABLE_WRITE_TOOLS: ${{ vars.ENABLE_WRITE_TOOLS }}
       # Worker secrets (FreeAgent client ID and secret, allowlist) are set once with
       # `wrangler secret put` and never pass through GitHub Actions.
       - uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3

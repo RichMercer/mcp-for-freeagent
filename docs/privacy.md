@@ -16,6 +16,10 @@ Only OAuth state, in the Cloudflare KV namespace bound to the deployment (`OAUTH
 
 No FreeAgent accounting data is stored by this server: not invoices, contacts, bank transactions or reports. Tool calls fetch data from FreeAgent when asked and return it; nothing is cached or logged. The server does not log tokens, grant properties, request headers or FreeAgent response bodies.
 
+## Writes
+
+With write access, a write tool sends the data in the tool call (for example a contact's details, a bill's items or a file you attach) to FreeAgent, and FreeAgent stores it in your account under its own terms. Attachment files pass through the server in memory on their way to FreeAgent and are not stored or logged. This server still stores no accounting data of its own.
+
 ## Where it is stored
 
 In Cloudflare KV in the deployment owner's Cloudflare account. Only that account owner (and Cloudflare, as the platform) can access it.

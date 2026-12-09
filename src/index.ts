@@ -1,5 +1,5 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
-import { MCP_ROUTE, SCOPE, apiHandler } from "./api-handler";
+import { MCP_ROUTE, SCOPE, WRITE_SCOPE, apiHandler } from "./api-handler";
 import { defaultHandler } from "./auth/handler";
 import { tokenExchangeCallback } from "./auth/token-exchange";
 import type { Env } from "./auth/types";
@@ -23,7 +23,7 @@ function providerFor(publicUrl: string): OAuthProvider<Env> {
     authorizeEndpoint: "/authorize",
     tokenEndpoint: "/token",
     clientRegistrationEndpoint: "/register",
-    scopesSupported: [SCOPE],
+    scopesSupported: [SCOPE, WRITE_SCOPE],
     requiredScopes: [SCOPE],
     resourceMetadata: {
       resource: `${publicUrl}${MCP_ROUTE}`,

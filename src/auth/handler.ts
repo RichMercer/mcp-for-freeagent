@@ -1,4 +1,6 @@
 import { AuthorizationError, CimdFetchError, authorizationErrorRedirect } from "@cloudflare/workers-oauth-provider";
+import { SCOPE, WRITE_SCOPE } from "../api-handler";
+import { readConfig } from "../config";
 import { FreeAgentClient } from "../freeagent/client";
 import { parseFreeAgentEnv } from "../freeagent/env";
 import { REPO_URL } from "../version";
@@ -63,6 +65,7 @@ export function createDefaultHandler(deps: HandlerDeps = {}): DefaultHandler {
         formAction: "/authorize",
         handle: consent.handle,
         privacyUrl: PRIVACY_URL,
+        offerWrite: readConfig(env).writeEnabled,
         headers: consent.headers,
       });
     } catch (error) {
@@ -80,6 +83,8 @@ export function createDefaultHandler(deps: HandlerDeps = {}): DefaultHandler {
     }
     const handle = form.get("handle");
     const decision = form.get("decision");
+    // A missing field means read-only; anything other than read or write is refused.
+    const access = form.get("access") ?? "read";
     if (typeof handle !== "string" || handle === "") return errorPage(400, "Cannot continue", START_AGAIN);
 
     try {
@@ -89,8 +94,11 @@ export function createDefaultHandler(deps: HandlerDeps = {}): DefaultHandler {
         return redirect(denied.redirectTo, denied.headers);
       }
       if (decision !== "approve") return errorPage(400, "Cannot continue", START_AGAIN);
+      if (access !== "read" && access !== "write") return errorPage(400, "Cannot continue", START_AGAIN);
       // The approved request comes from server-side storage, bound to this browser's cookie; the form only names it.
-      const approved = await oauth.approveConsent(request, handle);
+      // Always an explicit scope: the client's requested scope never decides what the grant may do.
+      const scope = access === "write" && readConfig(env).writeEnabled ? [SCOPE, WRITE_SCOPE] : [SCOPE];
+      const approved = await oauth.approveConsent(request, handle, { scope });
       const upstream = await oauth.beginUpstream(approved.request, { headers: approved.headers });
       return redirect(buildFreeAgentAuthorizeUrl(env, upstream.state), upstream.headers);
     } catch (error) {
@@ -149,13 +157,16 @@ export function createDefaultHandler(deps: HandlerDeps = {}): DefaultHandler {
       );
     }
 
+    // The switch is checked again: it may have been turned off since the consent page was approved.
+    const access: GrantProps["access"] =
+      original.scope.includes(WRITE_SCOPE) && readConfig(env).writeEnabled ? "write" : "read";
     const props: GrantProps = {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       expiresAt: tokens.expiresAt,
       email,
       userUrl,
-      access: "read",
+      access,
       grantVersion: 1,
     };
     let redirectTo: string;
@@ -166,7 +177,7 @@ export function createDefaultHandler(deps: HandlerDeps = {}): DefaultHandler {
         userId: await userIdFor(userUrl),
         // Metadata is stored unencrypted, so it names only the FreeAgent environment, never the user.
         metadata: { label: `FreeAgent ${parseFreeAgentEnv(env.FREEAGENT_ENV)}` },
-        scope: ["read"],
+        scope: access === "write" ? [SCOPE, WRITE_SCOPE] : [SCOPE],
         props,
       }));
     } catch (error) {

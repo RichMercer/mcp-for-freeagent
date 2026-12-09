@@ -1,6 +1,6 @@
 {
   "name": "mcp-for-freeagent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Unofficial remote MCP server for the FreeAgent API, running on Cloudflare Workers.",
   "private": true,
   "type": "module",

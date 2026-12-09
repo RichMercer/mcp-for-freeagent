@@ -21,7 +21,11 @@ describe("generateConfig", () => {
     expect(out.name).toBe("my-freeagent");
     expect(out.main).toBe("src/index.ts");
     expect(out.kv_namespaces).toEqual([{ binding: "OAUTH_KV", id: "abc123" }]);
-    expect(out.vars).toEqual({ FREEAGENT_ENV: "production", PUBLIC_URL: "https://mcp.example.com" });
+    expect(out.vars).toEqual({
+      FREEAGENT_ENV: "production",
+      PUBLIC_URL: "https://mcp.example.com",
+      ENABLE_WRITE_TOOLS: "false",
+    });
     expect(base.name).toBe("mcp-for-freeagent");
   });
 
@@ -49,6 +53,25 @@ describe("generateConfig", () => {
     expect(generateConfig(base, { ...vars, PUBLIC_URL: "https://mcp.example.com//" }).vars.PUBLIC_URL).toBe(
       "https://mcp.example.com",
     );
+  });
+
+  it("ENABLE_WRITE_TOOLS unset or empty (an unset GitHub variable arrives as an empty string) becomes \"false\"", () => {
+    expect(generateConfig(base, vars).vars.ENABLE_WRITE_TOOLS).toBe("false");
+    expect(generateConfig(base, { ...vars, ENABLE_WRITE_TOOLS: "" }).vars.ENABLE_WRITE_TOOLS).toBe("false");
+    expect(generateConfig(base, { ...vars, ENABLE_WRITE_TOOLS: undefined }).vars.ENABLE_WRITE_TOOLS).toBe("false");
+  });
+
+  it("ENABLE_WRITE_TOOLS \"true\" and \"false\" pass through", () => {
+    expect(generateConfig(base, { ...vars, ENABLE_WRITE_TOOLS: "true" }).vars.ENABLE_WRITE_TOOLS).toBe("true");
+    expect(generateConfig(base, { ...vars, ENABLE_WRITE_TOOLS: "false" }).vars.ENABLE_WRITE_TOOLS).toBe("false");
+  });
+
+  it("any other ENABLE_WRITE_TOOLS value throws", () => {
+    for (const value of ["TRUE", "yes", "1", " true", "on"]) {
+      expect(() => generateConfig(base, { ...vars, ENABLE_WRITE_TOOLS: value })).toThrow(
+        'ENABLE_WRITE_TOOLS must be "true" or "false"',
+      );
+    }
   });
 
   it("never emits ALLOWED_FREEAGENT_EMAILS as a var", () => {
