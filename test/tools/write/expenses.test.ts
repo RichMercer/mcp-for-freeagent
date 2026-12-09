@@ -102,6 +102,7 @@ describe("create_expense", () => {
         vehicle_type: "Car",
         engine_type: "Petrol",
         engine_size: "1401-2000cc",
+        reclaim_mileage: 1,
       },
     });
   });
@@ -119,7 +120,28 @@ describe("create_expense", () => {
       category: "Mileage",
       mileage: "40",
       vehicle_type: "Car",
+      reclaim_mileage: 1,
     });
+  });
+
+  it("sends reclaim_mileage 0 when reclaim is false", async () => {
+    const { requests } = await run(
+      createExpenseTool,
+      { dated_on: "2026-03-01", description: "Visit", mileage: { ...mileage, reclaim: false } },
+      post,
+    );
+    expect(sent(requests[0]!.body)).toMatchObject({ reclaim_mileage: 0 });
+    expect(sent(requests[0]!.body)).not.toHaveProperty("reclaim");
+  });
+
+  it("sends sales_tax_status, ec_status, recurring and recurring_end_date", async () => {
+    const extra = { sales_tax_status: "OUT_OF_SCOPE", ec_status: "Reverse Charge", recurring: "Monthly", recurring_end_date: "2027-06-30" };
+    const { requests } = await run(createExpenseTool, { ...normal, ...extra }, post);
+    expect(sent(requests[0]!.body)).toMatchObject(extra);
+  });
+
+  it.each([{ recurring: "monthly" }, { ec_status: "Reverse charge" }, { sales_tax_status: "ZERO" }])("refuses %j", (bad) => {
+    expect(() => z.strictObject(createExpenseTool.inputSchema).parse({ ...normal, ...bad })).toThrow();
   });
 
   it.each([[{ mileage, category: 285 }], [{ mileage, gross_value: 5 }]])(
@@ -222,6 +244,11 @@ describe("update_expense", () => {
     });
   });
 
+  it("can set an expense to repeat with no other fields", async () => {
+    const { requests } = await run(updateExpenseTool, { id: 7, recurring: "Annually" }, { "PUT /expenses/7": { expense: {} } });
+    expect(requests[0]!.body).toEqual({ expense: { recurring: "Annually" } });
+  });
+
   it("can switch to mileage", async () => {
     const { requests } = await run(
       updateExpenseTool,
@@ -229,7 +256,7 @@ describe("update_expense", () => {
       { "PUT /expenses/7": { expense: {} } },
     );
     expect(requests[0]!.body).toEqual({
-      expense: { category: "Mileage", mileage: "40", vehicle_type: "Car" },
+      expense: { category: "Mileage", mileage: "40", vehicle_type: "Car", reclaim_mileage: 1 },
     });
   });
 

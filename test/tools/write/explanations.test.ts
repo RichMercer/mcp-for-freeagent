@@ -22,7 +22,8 @@ const created = { bank_transaction_explanation: { url: `${BASE}/bank_transaction
 const routes = { "GET /bank_transactions/9": open, "POST /bank_transaction_explanations": created };
 const base = { bank_transaction: 9, dated_on: "2026-01-02", gross_value: 12.5, description: "Paper" };
 
-const NONE_OR_MANY = "Give exactly one of category, paid_bill, paid_invoice or transfer_bank_account.";
+const NONE_OR_MANY =
+  "Give exactly one of category, paid_bill, paid_invoice or transfer_bank_account, or give paid_user on its own or with a category.";
 const EXPLAINED =
   "That bank transaction is already fully explained. Use update_bank_transaction_explanation to change an existing explanation.";
 
@@ -54,6 +55,37 @@ describe("explain_bank_transaction", () => {
     const body = sent(requests[1]!.body);
     expect(body[field]).toBe(`${BASE}/${collection}/4`);
     expect(body).not.toHaveProperty("category");
+  });
+
+  it("sends paid_user alone as a users URL for a smart user payment", async () => {
+    const { requests } = await run(explainBankTransactionTool, { ...base, paid_user: 3 }, routes);
+    const body = sent(requests[1]!.body);
+    expect(body.paid_user).toBe(`${BASE}/users/3`);
+    expect(body).not.toHaveProperty("category");
+  });
+
+  it("sends paid_user with a category", async () => {
+    const { requests } = await run(explainBankTransactionTool, { ...base, paid_user: 3, category: 907 }, routes);
+    expect(sent(requests[1]!.body)).toMatchObject({ paid_user: `${BASE}/users/3`, category: `${BASE}/categories/907` });
+  });
+
+  it.each([{ paid_bill: 2 }, { paid_invoice: 2 }, { transfer_bank_account: 2 }])(
+    "refuses paid_user with %j, with no request",
+    async (extra) => {
+      const { res, requests } = await run(explainBankTransactionTool, { ...base, paid_user: 3, ...extra }, routes);
+      expect(res.isError).toBe(true);
+      expect(text(res)).toBe(NONE_OR_MANY);
+      expect(requests).toHaveLength(0);
+    },
+  );
+
+  it("sends ec_status and foreign_currency_value", async () => {
+    const { requests } = await run(
+      explainBankTransactionTool,
+      { ...base, paid_bill: 4, ec_status: "Reverse Charge", foreign_currency_value: 100 },
+      routes,
+    );
+    expect(sent(requests[1]!.body)).toMatchObject({ ec_status: "Reverse Charge", foreign_currency_value: "100" });
   });
 
   it("refuses two targets or none, with no request", async () => {
@@ -220,6 +252,18 @@ describe("update_bank_transaction_explanation", () => {
 
   it("allows at most one target", async () => {
     const { res, requests } = await run(updateExplanationTool, { id: 5, category: 1, paid_invoice: 2 }, put);
+    expect(res.isError).toBe(true);
+    expect(text(res)).toBe(NONE_OR_MANY);
+    expect(requests).toHaveLength(0);
+  });
+
+  it("accepts paid_user on its own as the only change", async () => {
+    const { requests } = await run(updateExplanationTool, { id: 5, paid_user: 3 }, put);
+    expect(requests[0]!.body).toEqual({ bank_transaction_explanation: { paid_user: `${BASE}/users/3` } });
+  });
+
+  it("refuses paid_user with paid_bill", async () => {
+    const { res, requests } = await run(updateExplanationTool, { id: 5, paid_user: 3, paid_bill: 2 }, put);
     expect(res.isError).toBe(true);
     expect(text(res)).toBe(NONE_OR_MANY);
     expect(requests).toHaveLength(0);

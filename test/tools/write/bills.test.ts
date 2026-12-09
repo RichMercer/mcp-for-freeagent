@@ -68,6 +68,39 @@ describe("create_bill", () => {
     expect(() => schema.parse({ ...base, bill_items: [{ ...item, _destroy: 1 }] })).toThrow();
   });
 
+  it("sends recurring and recurring_end_date", async () => {
+    const { requests } = await run(
+      createBillTool,
+      { ...base, recurring: "Monthly", recurring_end_date: "2027-12-31" },
+      { "POST /bills": { bill: {} } },
+    );
+    expect(sentBill(requests[0]!.body)).toMatchObject({ recurring: "Monthly", recurring_end_date: "2027-12-31" });
+  });
+
+  it.each(["Weekly", "Two Weekly", "Four Weekly", "Monthly", "Two Monthly", "Quarterly", "Biannually", "Annually", "2-Yearly"])(
+    "accepts recurring %j",
+    (recurring) => {
+      expect(() => z.strictObject(createBillTool.inputSchema).parse({ ...base, recurring })).not.toThrow();
+    },
+  );
+
+  it.each(["monthly", "Yearly", "Never", ""])("refuses recurring %j", (recurring) => {
+    expect(() => z.strictObject(createBillTool.inputSchema).parse({ ...base, recurring })).toThrow();
+  });
+
+  it("refuses an impossible recurring_end_date", () => {
+    expect(() => z.strictObject(createBillTool.inputSchema).parse({ ...base, recurring: "Annually", recurring_end_date: "31/12/2027" })).toThrow();
+  });
+
+  it("sends manual_sales_tax_amount on an item", async () => {
+    const { requests } = await run(
+      createBillTool,
+      { ...base, bill_items: [{ ...item, manual_sales_tax_amount: 2.09 }] },
+      { "POST /bills": { bill: {} } },
+    );
+    expect((sentBill(requests[0]!.body).bill_items as Record<string, unknown>[])[0]!.manual_sales_tax_amount).toBe("2.09");
+  });
+
   it("requires description and total_value on items", () => {
     const schema = z.strictObject(createBillTool.inputSchema);
     expect(() => schema.parse({ ...base, bill_items: [{ description: "x" }] })).toThrow();
@@ -79,6 +112,16 @@ describe("update_bill", () => {
   it("sends only the given top-level fields", async () => {
     const { requests } = await run(updateBillTool, { id: 7, comments: "hi" }, { "PUT /bills/7": { bill: {} } });
     expect(requests[0]!.body).toEqual({ bill: { comments: "hi" } });
+  });
+
+  it("sets an existing bill to repeat with no other fields", async () => {
+    const { requests } = await run(updateBillTool, { id: 7, recurring: "Annually" }, { "PUT /bills/7": { bill: {} } });
+    expect(requests[0]!.body).toEqual({ bill: { recurring: "Annually" } });
+  });
+
+  it("accepts recurring_end_date on its own", async () => {
+    const { requests } = await run(updateBillTool, { id: 7, recurring_end_date: "2028-01-31" }, { "PUT /bills/7": { bill: {} } });
+    expect(requests[0]!.body).toEqual({ bill: { recurring_end_date: "2028-01-31" } });
   });
 
   it("keeps an item url and sends url empty for a new item", async () => {
