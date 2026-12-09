@@ -15,11 +15,12 @@ const NAMES = [
   "explain_bank_transaction",
   "update_bank_transaction_explanation",
   "attach_file",
+  "create_journal_set",
 ];
 const IDEMPOTENT = ["update_contact", "update_expense", "update_bank_transaction_explanation"];
 
 describe("write tool set", () => {
-  it("has exactly these ten names", () => {
+  it("has exactly these eleven names", () => {
     expect([...writeTools.map((t) => t.name)].sort()).toEqual([...NAMES].sort());
   });
 
@@ -78,6 +79,14 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   },
   update_bank_transaction_explanation: { id: "6", description: "Changed" },
   attach_file: { target: "bill", id: "2", file: PDF },
+  create_journal_set: {
+    dated_on: "2026-01-01",
+    description: "Correction",
+    journal_entries: [
+      { category: "285", debit_value: "10.00" },
+      { category: "796", debit_value: "-10.00" },
+    ],
+  },
 };
 
 describe("write tool requests", () => {
@@ -100,6 +109,7 @@ describe("write tool requests", () => {
       "POST /bank_transaction_explanations": { bank_transaction_explanation: created },
       "PUT /bank_transaction_explanations/6": { bank_transaction_explanation: created },
       "POST /bank_transaction_explanations/9/attachments": { attachments: [] },
+      "POST /journal_sets": { journal_set: {} },
     });
     for (const tool of writeTools) {
       const parsed = z.strictObject(tool.inputSchema).parse(INPUTS[tool.name]);
