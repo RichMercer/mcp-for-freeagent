@@ -29,6 +29,20 @@ async function pkce(): Promise<{ verifier: string; challenge: string }> {
 // Obtains a real access token through the library: a registered client, an authorization completed with
 // the library helpers over the same KV the Worker uses, then a code exchange at the Worker's /token.
 async function obtainToken(props: GrantProps, scope = ["read"]): Promise<string> {
+  const { res } = await exchangeCode(props, scope);
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as { access_token: string; scope: string };
+  return body.access_token;
+}
+
+async function obtainTokens(props: GrantProps): Promise<{ accessToken: string; refreshToken: string; clientId: string }> {
+  const { res, clientId } = await exchangeCode(props);
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as { access_token: string; refresh_token: string };
+  return { accessToken: body.access_token, refreshToken: body.refresh_token, clientId };
+}
+
+async function exchangeCode(props: GrantProps, scope = ["read"]): Promise<{ res: Response; clientId: string }> {
   const helpers = realHelpers();
   const client = await helpers.createClient({ redirectUris: [REDIRECT], tokenEndpointAuthMethod: "none" });
   const { verifier, challenge } = await pkce();
@@ -65,9 +79,7 @@ async function obtainToken(props: GrantProps, scope = ["read"]): Promise<string>
       resource: `${BASE}/mcp`,
     }).toString(),
   });
-  expect(res.status).toBe(200);
-  const body = (await res.json()) as { access_token: string; scope: string };
-  return body.access_token;
+  return { res, clientId: client.clientId };
 }
 
 let rpcId = 0;
@@ -329,5 +341,101 @@ describe("MCP endpoint end to end", () => {
     const res = await apiHandler.fetch(new Request(`${BASE}/mcp`, { method: "POST" }), workerEnv as unknown as Env, ctx);
     expect(res.status).toBe(401);
     expect(res.headers.get("WWW-Authenticate")).toContain('error="invalid_token"');
+  });
+
+  it("refuses with 401 and no FreeAgent call when the grant's email has been removed from the allowlist", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const env = { ...(workerEnv as unknown as Env), ALLOWED_FREEAGENT_EMAILS: "someone-else@example.com" } as Env;
+    const ctx = Object.assign(createExecutionContext(), {
+      props: freshProps(),
+      auth: { token: "u:g:s", audience: `${BASE}/mcp`, scope: ["read"], clientId: "c" },
+    });
+    const request = new Request(`${BASE}/mcp`, {
+      method: "POST",
+      headers: {
+        Host: "mcp.example",
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-06-18",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "company", arguments: {} } }),
+    });
+    const res = await apiHandler.fetch(request, env, ctx);
+    expect(res.status).toBe(401);
+    expect(res.headers.get("WWW-Authenticate")).toBe('Bearer error="invalid_token"');
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    const text = await res.text();
+    expect(text).not.toContain("example.com");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("the /token endpoint refuses a grant whose email is not on the allowlist", async () => {
+    // The test Worker's allowlist has only me@example.com.
+    const { res } = await exchangeCode(freshProps({ email: "removed@example.com" }));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("invalid_grant");
+  });
+
+  it("refreshing through /token refreshes FreeAgent and persists the new props for later tool calls", async () => {
+    const upstream: { url: string; body: string; auth: string | null }[] = [];
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      if (!request.url.startsWith("https://api.sandbox.freeagent.com/")) return realFetch(input, init);
+      upstream.push({ url: request.url, body: await request.text(), auth: request.headers.get("Authorization") });
+      if (request.url === "https://api.sandbox.freeagent.com/v2/token_endpoint") {
+        return Response.json({ access_token: "fa-access-refreshed", refresh_token: "fa-refresh-rotated", expires_in: 3600 });
+      }
+      return Response.json({ company: { name: "Refreshed Ltd", currency: "GBP" } });
+    });
+    // FreeAgent's token is inside the refresh window, so the refresh goes upstream.
+    const props = freshProps({ accessToken: "fa-access-stale", refreshToken: "fa-refresh-original", expiresAt: Date.now() + 60_000 });
+    const { refreshToken, clientId } = await obtainTokens(props);
+
+    const res = await self("/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        client_id: clientId,
+        resource: `${BASE}/mcp`,
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
+    const refreshed = (await res.json()) as { access_token: string; refresh_token: string; expires_in: number };
+    expect(refreshed.access_token).toBeTruthy();
+    expect(refreshed.expires_in).toBeGreaterThan(3000);
+
+    expect(upstream).toHaveLength(1);
+    expect(upstream[0].url).toBe("https://api.sandbox.freeagent.com/v2/token_endpoint");
+    expect(new URLSearchParams(upstream[0].body).get("grant_type")).toBe("refresh_token");
+    expect(new URLSearchParams(upstream[0].body).get("refresh_token")).toBe("fa-refresh-original");
+
+    const call = await mcp(refreshed.access_token, "tools/call", { name: "company", arguments: {} });
+    expect(call.status).toBe(200);
+    const result = await rpcResult<{ content: { text: string }[]; isError?: boolean }>(call);
+    expect(result.isError).toBeFalsy();
+    expect(upstream).toHaveLength(2);
+    expect(upstream[1].url).toBe("https://api.sandbox.freeagent.com/v2/company");
+    expect(upstream[1].auth).toBe("Bearer fa-access-refreshed");
+
+    // A second refresh needs no upstream call; its access token carries the grant's stored props, which
+    // proves the refreshed props were persisted to the grant and not only to the first new access token.
+    const again = await self("/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshed.refresh_token,
+        client_id: clientId,
+        resource: `${BASE}/mcp`,
+      }).toString(),
+    });
+    expect(again.status).toBe(200);
+    const second = (await again.json()) as { access_token: string };
+    await rpcResult(await mcp(second.access_token, "tools/call", { name: "company", arguments: {} }));
+    expect(upstream).toHaveLength(3);
+    expect(upstream[2].auth).toBe("Bearer fa-access-refreshed");
   });
 });

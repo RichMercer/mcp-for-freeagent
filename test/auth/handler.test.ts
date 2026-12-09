@@ -208,7 +208,9 @@ describe("GET /callback", () => {
     expect(opts.userId).toBe(await userIdFor("https://api.sandbox.freeagent.com/v2/users/7"));
     expect(opts.userId).toMatch(/^[0-9a-f]{32}$/);
     expect(opts.userId).not.toContain("me@example.com");
-    expect(opts.metadata).toEqual({ label: "me@example.com" });
+    // The metadata is stored unencrypted, so it must not identify the user.
+    expect(opts.metadata).toEqual({ label: "FreeAgent sandbox" });
+    expect(JSON.stringify(opts.metadata)).not.toContain("@");
     expect(opts.scope).toEqual(["read"]);
     expect(opts.request.clientId).toBeTruthy();
     expect(opts.request.redirectUri).toBe(CLIENT_REDIRECT);

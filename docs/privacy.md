@@ -6,9 +6,10 @@ mcp-for-freeagent is unofficial software that you host yourself. There is no cen
 
 Only OAuth state, in the Cloudflare KV namespace bound to the deployment (`OAUTH_KV`):
 
-- **The OAuth grant.** It holds the FreeAgent access and refresh tokens and the signed-in user's email address, inside encrypted grant properties. The library encrypts these with keys it manages.
-- **The grant's metadata label**, which is the user's email address, so the owner can recognise grants.
+- **The OAuth grant.** It holds the FreeAgent access and refresh tokens and the signed-in user's email address, inside encrypted grant properties. The library encrypts these with keys it manages. The email address is stored only there.
+- **The grant's metadata label**, which names only the FreeAgent environment (for example `FreeAgent sandbox`). It does not identify the user.
 - **The grant's user ID**, an opaque hash of the FreeAgent user URL. It does not contain the email address.
+- **A short-lived refresh marker** (`refreshed:<grant ID>`, value `1`) written after each FreeAgent token refresh and deleted automatically after 120 seconds. It holds no token or personal data; it stops two simultaneous refreshes of one connection from being mistaken for a revoked FreeAgent authorization.
 - **Registered MCP client details and short-lived sign-in state** (consent and FreeAgent redirect state), managed by the OAuth library.
 
 ## What is not stored
@@ -35,3 +36,5 @@ Data returned by a tool goes to the MCP client you connected and, through it, to
 ## Who can sign in
 
 Sign-in is restricted to the FreeAgent email addresses in the deployment's `ALLOWED_FREEAGENT_EMAILS` secret. If neither that nor `ALLOW_ANY_FREEAGENT_USER` is set, every sign-in is refused.
+
+The allowlist is checked at sign-in and again on every token request and every MCP request. Removing an email from `ALLOWED_FREEAGENT_EMAILS` takes effect at that user's next request: their tool calls are refused with 401 and their next token refresh revokes the grant.

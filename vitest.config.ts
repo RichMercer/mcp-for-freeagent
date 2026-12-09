@@ -12,6 +12,7 @@ export default defineConfig({
           FREEAGENT_CLIENT_SECRET: "test-client-secret",
           FREEAGENT_ENV: "sandbox",
           PUBLIC_URL: "https://mcp.example",
+          ALLOWED_FREEAGENT_EMAILS: "me@example.com",
         },
       },
     }),

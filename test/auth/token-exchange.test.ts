@@ -5,18 +5,27 @@ import { grantProps, json, makeEnv } from "./helpers";
 
 const NOW = 1_800_000_000_000;
 
-function opts(grantType: GrantType, props: unknown): TokenExchangeCallbackOptions<Env> {
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function opts(
+  grantType: GrantType,
+  props: unknown,
+  env: Env = makeEnv({ ALLOWED_FREEAGENT_EMAILS: "me@example.com" }),
+  grantId: string = crypto.randomUUID(),
+): TokenExchangeCallbackOptions<Env> {
   return {
     grantType,
     clientId: "c",
     subjectClientId: "c",
-    userId: "me@example.com",
-    grantId: "g",
+    userId: "u",
+    grantId,
     scope: ["read"],
     requestedScope: ["read"],
     resource: "https://mcp.example/mcp",
     props,
-    env: makeEnv(),
+    env,
   };
 }
 
@@ -104,5 +113,74 @@ describe("tokenExchangeCallback", () => {
   it("ignores other grant types", async () => {
     const { cb } = withFetch(() => json({}));
     expect(await cb(opts(GrantType.TOKEN_EXCHANGE, grantProps()))).toBeUndefined();
+  });
+
+  it.each([GrantType.AUTHORIZATION_CODE, GrantType.REFRESH_TOKEN])(
+    "%s is refused with invalid_grant once the email is no longer allowed",
+    async (grantType) => {
+      const { fetchFn, cb } = withFetch(() => json({ access_token: "new-access", expires_in: 3600 }));
+      const env = makeEnv({ ALLOWED_FREEAGENT_EMAILS: "someone-else@example.com" });
+      const err = await oauthErrorOf(cb(opts(grantType, grantProps({ expiresAt: NOW }), env)));
+      expect(err.code).toBe("invalid_grant");
+      expect(fetchFn).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses every grant when the deployment has no allowlist", async () => {
+    const { cb } = withFetch(() => json({}));
+    const err = await oauthErrorOf(cb(opts(GrantType.REFRESH_TOKEN, grantProps({ expiresAt: NOW + 3_600_000 }), makeEnv())));
+    expect(err.code).toBe("invalid_grant");
+  });
+});
+
+describe("concurrent refresh guard", () => {
+  it("writes a short-lived marker with no secret content after a successful upstream refresh", async () => {
+    const { cb } = withFetch(() => json({ access_token: "new-access", refresh_token: "new-refresh", expires_in: 3600 }));
+    const env = makeEnv({ ALLOWED_FREEAGENT_EMAILS: "me@example.com" });
+    const put = vi.spyOn(env.OAUTH_KV, "put");
+    const grantId = crypto.randomUUID();
+    await cb(opts(GrantType.REFRESH_TOKEN, grantProps({ expiresAt: NOW }), env, grantId));
+    expect(put).toHaveBeenCalledTimes(1);
+    const [key, value, options] = put.mock.calls[0];
+    expect(key).toBe(`refreshed:${grantId}`);
+    expect(value).not.toContain("new-");
+    expect(value).not.toContain("old-");
+    expect(options).toEqual({ expirationTtl: 120 });
+    expect(await env.OAUTH_KV.get(`refreshed:${grantId}`)).not.toBeNull();
+  });
+
+  it("an upstream invalid_grant just after another refresh of the same grant is temporary, not a revocation", async () => {
+    const env = makeEnv({ ALLOWED_FREEAGENT_EMAILS: "me@example.com" });
+    const grantId = crypto.randomUUID();
+    let first = true;
+    const fetchFn = vi.fn(async () => {
+      if (first) {
+        first = false;
+        return json({ access_token: "new-access", refresh_token: "new-refresh", expires_in: 3600 });
+      }
+      return json({ error: "invalid_grant" }, 400);
+    });
+    const cb = createTokenExchangeCallback({ fetch: fetchFn as unknown as typeof fetch, now: () => NOW });
+    // Both requests hold the old props: the second used a refresh token the first already spent.
+    await cb(opts(GrantType.REFRESH_TOKEN, grantProps({ expiresAt: NOW }), env, grantId));
+    const err = await oauthErrorOf(cb(opts(GrantType.REFRESH_TOKEN, grantProps({ expiresAt: NOW }), env, grantId)));
+    expect(err.code).toBe("temporarily_unavailable");
+  });
+
+  it("an upstream invalid_grant with no recent refresh of the grant still revokes it", async () => {
+    const env = makeEnv({ ALLOWED_FREEAGENT_EMAILS: "me@example.com" });
+    const other = crypto.randomUUID();
+    await env.OAUTH_KV.put(`refreshed:${other}`, "1", { expirationTtl: 120 });
+    const { cb } = withFetch(() => json({ error: "invalid_grant" }, 400));
+    const err = await oauthErrorOf(cb(opts(GrantType.REFRESH_TOKEN, grantProps({ expiresAt: NOW }), env)));
+    expect(err.code).toBe("invalid_grant");
+  });
+
+  it("a failed marker write does not fail the refresh", async () => {
+    const { cb } = withFetch(() => json({ access_token: "new-access", refresh_token: "new-refresh", expires_in: 3600 }));
+    const env = makeEnv({ ALLOWED_FREEAGENT_EMAILS: "me@example.com" });
+    vi.spyOn(env.OAUTH_KV, "put").mockRejectedValue(new Error("kv down"));
+    const result = await cb(opts(GrantType.REFRESH_TOKEN, grantProps({ expiresAt: NOW }), env));
+    expect((result as { newProps: GrantProps }).newProps.accessToken).toBe("new-access");
   });
 });

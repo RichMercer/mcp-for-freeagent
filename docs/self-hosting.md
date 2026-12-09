@@ -50,7 +50,7 @@ npx wrangler secret put FREEAGENT_CLIENT_SECRET -c wrangler.generated.jsonc
 npx wrangler secret put ALLOWED_FREEAGENT_EMAILS -c wrangler.generated.jsonc
 ```
 
-`ALLOWED_FREEAGENT_EMAILS` is a comma-separated list of the FreeAgent sign-in emails allowed to connect, for example `me@example.com,partner@example.com`. Sign-in fails closed: with no allowlist, every sign-in is refused.
+`ALLOWED_FREEAGENT_EMAILS` is a comma-separated list of the FreeAgent sign-in emails allowed to connect, for example `me@example.com,partner@example.com`. Sign-in fails closed: with no allowlist, every sign-in is refused. The list is checked on every request, not only at sign-in: removing an email takes effect at that user's next request.
 
 Optional: set the secret `ALLOW_ANY_FREEAGENT_USER` to exactly `true` to let any FreeAgent user sign in. Only do that if you accept that anyone with a FreeAgent account can connect to your deployment and read their own data through it.
 

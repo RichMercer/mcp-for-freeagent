@@ -164,7 +164,8 @@ export function createDefaultHandler(deps: HandlerDeps = {}): DefaultHandler {
         request: original,
         // Opaque: the library puts userId inside tokens and KV keys, so it must not be the email.
         userId: await userIdFor(userUrl),
-        metadata: { label: email },
+        // Metadata is stored unencrypted, so it names only the FreeAgent environment, never the user.
+        metadata: { label: `FreeAgent ${parseFreeAgentEnv(env.FREEAGENT_ENV)}` },
         scope: ["read"],
         props,
       }));

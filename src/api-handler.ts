@@ -1,5 +1,6 @@
 import { insufficientScope, type OAuthResourceContext } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp";
+import { checkAccess } from "./auth/allowlist";
 import { isGrantProps, type Env } from "./auth/types";
 import { readConfig } from "./config";
 import { FreeAgentClient } from "./freeagent/client";
@@ -15,12 +16,9 @@ export const apiHandler = {
     // The library advertises requiredScopes but leaves enforcement to the handler.
     if (!ctx.auth.scope.includes(SCOPE)) return insufficientScope(ctx.auth, [SCOPE]);
     const props = ctx.props;
-    if (!isGrantProps(props)) {
-      return new Response(null, {
-        status: 401,
-        headers: { "WWW-Authenticate": 'Bearer error="invalid_token"', "Cache-Control": "no-store" },
-      });
-    }
+    if (!isGrantProps(props)) return invalidToken();
+    // Checked on every request, so removing an email from the allowlist takes effect at the next request.
+    if (!checkAccess(env, props.email).allowed) return invalidToken();
     const { publicUrl, freeAgentEnv } = readConfig(env);
     const token = ctx.auth.token;
     const toolCtx: ToolContext = {
@@ -41,3 +39,14 @@ export const apiHandler = {
     return handler(request, env, ctx);
   },
 };
+
+function invalidToken(): Response {
+  return new Response("Unauthorized", {
+    status: 401,
+    headers: {
+      "WWW-Authenticate": 'Bearer error="invalid_token"',
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+}
