@@ -10,6 +10,7 @@
   },
   "scripts": {
     "dev": "wrangler dev -c wrangler.local.jsonc",
+    "config:generate": "node scripts/generate-wrangler-config.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
