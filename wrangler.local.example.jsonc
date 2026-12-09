@@ -1,0 +1,17 @@
+// Copy to wrangler.local.jsonc (git-ignored) and fill in the values below.
+// Used by `npm run dev`. Secrets belong in .dev.vars, never in this file.
+{
+  "name": "mcp-for-freeagent",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Create with: npx wrangler kv namespace create OAUTH_KV
+  // Paste the returned id here.
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "YOUR_KV_NAMESPACE_ID" }],
+  "vars": {
+    // "sandbox" or "production"; selects which FreeAgent API base URL is used.
+    "FREEAGENT_ENV": "sandbox",
+    // Public base URL of this Worker, e.g. http://localhost:8787 for local dev.
+    "PUBLIC_URL": "http://localhost:8787"
+  }
+}
