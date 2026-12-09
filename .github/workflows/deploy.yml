@@ -1,0 +1,45 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Skips forks that have not been configured. A job-level condition cannot read environment
+    # variables, so WORKER_NAME must be a repository variable (see docs/self-hosting.md).
+    if: vars.WORKER_NAME != ''
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Generate Wrangler config
+        run: npm run config:generate
+        env:
+          WORKER_NAME: ${{ vars.WORKER_NAME }}
+          OAUTH_KV_ID: ${{ vars.OAUTH_KV_ID }}
+          PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+          FREEAGENT_ENV: ${{ vars.FREEAGENT_ENV }}
+      # Worker secrets (FreeAgent client ID and secret, allowlist) are set once with
+      # `wrangler secret put` and never pass through GitHub Actions.
+      - uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy -c wrangler.generated.jsonc

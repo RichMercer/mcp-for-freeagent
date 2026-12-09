@@ -1,0 +1,11 @@
+{
+  "name": "mcp-for-freeagent",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "REPLACED_AT_DEPLOY" }],
+  "vars": {
+    "FREEAGENT_ENV": "sandbox",
+    "PUBLIC_URL": "REPLACED_AT_DEPLOY"
+  }
+}
