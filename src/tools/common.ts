@@ -30,7 +30,8 @@ export const limitParam = z
   .describe("Maximum records to return (1 to 1000, default 100).");
 
 export function jsonResult(value: unknown): ToolResult {
-  return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
+  // Compact: indentation costs CPU on the Worker and tokens in the client.
+  return { content: [{ type: "text", text: JSON.stringify(value) }] };
 }
 
 // Thrown for bad caller input; its message is safe to show to the user.

@@ -25,9 +25,21 @@ describe("banking tools", () => {
     }
   });
 
-  it("bank_transactions requires bank_account", () => {
-    const tool = tools.find((t) => t.name === "bank_transactions")!;
-    expect(z.object(tool.inputSchema).safeParse({}).success).toBe(false);
+  it("bank_transactions requires bank_account unless id is given", async () => {
+    const { res, calls } = await call("bank_transactions", {}, {});
+    expect(res.isError).toBe(true);
+    expect(res.content[0]!.text).toBe("bank_account is required unless id is given.");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("bank_transactions with id returns that single transaction", async () => {
+    const { res, calls } = await call(
+      "bank_transactions",
+      { id: "https://api.sandbox.freeagent.com/v2/bank_transactions/12" },
+      { "/bank_transactions/12": { bank_transaction: { url: "t12", amount: "-5.00" } } },
+    );
+    expect(calls.map((u) => u.pathname)).toEqual(["/v2/bank_transactions/12"]);
+    expect(JSON.parse(res.content[0]!.text)).toEqual({ url: "t12", amount: "-5.00" });
   });
 
   it("bank_transactions passes view unexplained and last_uploaded", async () => {
@@ -71,7 +83,44 @@ describe("banking tools", () => {
     expect(out.truncated).toBe(true);
     expect(out.scanned).toBe(2000);
     expect(out.items).toEqual([]);
+    expect(out.hint).toContain("Scan limit reached");
     expect(out.hint).toContain("narrower date range");
+  });
+
+  it("explanations has_attachment says more matches may exist when limit stops the scan", async () => {
+    const page = Array.from({ length: 100 }, (_, i) => ({ url: String(i), attachments: [{ url: "a" }] }));
+    const { res, calls } = await call(
+      "bank_transaction_explanations",
+      { bank_account: "1", has_attachment: true, limit: 150 },
+      { "/bank_transaction_explanations": { bank_transaction_explanations: page } },
+    );
+    const out = JSON.parse(res.content[0]!.text);
+    expect(calls).toHaveLength(2);
+    expect(out.items).toHaveLength(150);
+    expect(out.truncated).toBe(true);
+    expect(out.hint).not.toContain("Scan limit");
+    expect(out.hint).toContain("More matching explanations may exist");
+    expect(out.hint).toContain("narrower date range");
+    expect(out.hint).toContain("higher limit");
+  });
+
+  it("explanations has_attachment recognises a single attachment object and an attachments array", async () => {
+    const explanations = [
+      { url: "single", attachment: { url: "a" } },
+      { url: "array", attachments: [{ url: "a" }] },
+      { url: "null-single", attachment: null },
+      { url: "empty-array", attachments: [] },
+      { url: "none" },
+    ];
+    const routes = { "/bank_transaction_explanations": { bank_transaction_explanations: explanations } };
+    const yes = await call("bank_transaction_explanations", { bank_account: "1", has_attachment: true }, routes);
+    expect(JSON.parse(yes.res.content[0]!.text).items.map((i: { url: string }) => i.url)).toEqual(["single", "array"]);
+    const no = await call("bank_transaction_explanations", { bank_account: "1", has_attachment: false }, routes);
+    expect(JSON.parse(no.res.content[0]!.text).items.map((i: { url: string }) => i.url)).toEqual([
+      "null-single",
+      "empty-array",
+      "none",
+    ]);
   });
 
   it("explanations without has_attachment uses plain paging", async () => {

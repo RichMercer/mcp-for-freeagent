@@ -30,7 +30,13 @@ const shape = {
   limit: limitParam,
 };
 
-type Explanation = { attachments?: unknown[] | null };
+type Explanation = { attachment?: unknown; attachments?: unknown };
+
+// FreeAgent's documentation shows a single attachment object; an attachments array is accepted as well.
+function hasAttachment(e: Explanation): boolean {
+  const single = e.attachment !== null && typeof e.attachment === "object" && !Array.isArray(e.attachment);
+  return single || (Array.isArray(e.attachments) && e.attachments.length > 0);
+}
 
 export const bankTransactionExplanationsTool: ToolDef<typeof shape> = {
   name: "bank_transaction_explanations",
@@ -61,13 +67,15 @@ export const bankTransactionExplanationsTool: ToolDef<typeof shape> = {
       "bank_transaction_explanations",
       query,
       a.limit,
-      (e) => ((e.attachments ?? []).length > 0) === want,
+      (e) => hasAttachment(e) === want,
       MAX_SCAN_PAGES,
     );
     return listResult(
       result,
       trimNestedAttachments,
-      "Scan limit reached before all explanations were checked; use a narrower date range (it scans faster) or raise limit (max 1000).",
+      result.stoppedBy === "maxPages"
+        ? "Scan limit reached before all explanations were checked; use a narrower date range (it scans faster)."
+        : "More matching explanations may exist; use a narrower date range or a higher limit (max 1000).",
     );
   },
 };

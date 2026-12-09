@@ -80,8 +80,24 @@ describe("FreeAgentClient", () => {
     const f = vi.fn(async () => json({ things: items(40) }, { headers: { "X-Total-Count": "260" } }));
     const { client } = make(f);
     expect((await client.list("/things", "things", {}, 10)).total).toBe(260);
+  });
+
+  it("without X-Total-Count, total is the item count when the list is complete and null when truncated", async () => {
     const g = vi.fn(async () => json({ things: items(40) }));
-    expect((await make(g).client.list("/things", "things", {}, 1000)).total).toBeNull();
+    expect((await make(g).client.list("/things", "things", {}, 1000)).total).toBe(40);
+    const h = vi.fn(async () => json({ things: items(100) }));
+    const r = await make(h).client.list("/things", "things", {}, 150);
+    expect(r.truncated).toBe(true);
+    expect(r.total).toBeNull();
+  });
+
+  it("reports why a truncated list stopped", async () => {
+    const full = vi.fn(async () => json({ things: items(100) }));
+    expect((await make(full).client.list("/things", "things", {}, 150)).stoppedBy).toBe("limit");
+    const capped = vi.fn(async () => json({ things: items(100) }));
+    expect((await make(capped).client.list("/things", "things", {}, 1000, undefined, 2)).stoppedBy).toBe("maxPages");
+    const short = vi.fn(async () => json({ things: items(40) }));
+    expect((await make(short).client.list("/things", "things", {}, 1000)).stoppedBy).toBeUndefined();
   });
 
   it("treats a missing collection key as empty", async () => {

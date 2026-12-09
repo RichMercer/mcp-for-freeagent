@@ -16,6 +16,23 @@ describe("tool registry", () => {
       expect(t.annotations.readOnlyHint).toBe(t.name !== "disconnect");
     }
   });
+
+  it("marks disconnect destructive so clients ask before running it", () => {
+    const disconnect = tools.find((t) => t.name === "disconnect")!;
+    expect(disconnect.annotations).toEqual({ readOnlyHint: false, destructiveHint: true });
+  });
+
+  it("returns compact JSON text", async () => {
+    const res = await getOrList(makeCtx(mockFreeAgent({ "/bills/9": { bill: { url: "u", n: 1 } } }).fetch), {
+      path: "/bills",
+      collectionKey: "bills",
+      singularKey: "bill",
+      query: {},
+      limit: 100,
+      id: 9,
+    });
+    expect(res.content[0]!.text).toBe('{"url":"u","n":1}');
+  });
 });
 
 describe("getOrList", () => {

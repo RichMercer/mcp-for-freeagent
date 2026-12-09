@@ -9,6 +9,8 @@ export interface ListResult<T> {
   total: number | null;
   truncated: boolean;
   scanned: number;
+  // Set only when truncated: "limit" when enough items matched, "maxPages" when the page cap ended the scan.
+  stoppedBy?: "limit" | "maxPages";
 }
 
 const PER_PAGE = 100;
@@ -63,8 +65,8 @@ export class FreeAgentClient {
     const matched: T[] = [];
     let scanned = 0;
     let headerTotal: number | null = null;
-    let firstPageEmpty = false;
     let truncated = false;
+    let stoppedBy: ListResult<T>["stoppedBy"];
 
     for (let page = 1; page <= maxPages; page++) {
       const { body, headers } = await this.request(path, { ...query, page, per_page: PER_PAGE });
@@ -74,7 +76,6 @@ export class FreeAgentClient {
         const h = headers.get("X-Total-Count");
         const n = h === null ? NaN : Number(h);
         headerTotal = Number.isFinite(n) ? n : null;
-        firstPageEmpty = pageItems.length === 0;
       }
       scanned += pageItems.length;
       for (const item of pageItems) {
@@ -89,6 +90,7 @@ export class FreeAgentClient {
       if (!full && !excess) break;
       if (matched.length >= limit || page === maxPages) {
         truncated = full || excess;
+        if (truncated) stoppedBy = matched.length >= limit ? "limit" : "maxPages";
         break;
       }
     }
@@ -96,9 +98,11 @@ export class FreeAgentClient {
     let total: number | null;
     if (filter) total = truncated ? null : matched.length;
     else if (headerTotal !== null) total = headerTotal;
-    else total = firstPageEmpty ? 0 : null;
+    else total = truncated ? null : matched.length;
 
-    return { items: matched, total, truncated, scanned };
+    const result: ListResult<T> = { items: matched, total, truncated, scanned };
+    if (stoppedBy !== undefined) result.stoppedBy = stoppedBy;
+    return result;
   }
 
   private async request(
