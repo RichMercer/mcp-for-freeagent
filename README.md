@@ -33,13 +33,14 @@ Each tool reads from FreeAgent, and most list tools can also fetch one record by
 
 ## Write tools
 
-Ten tools create or update records in FreeAgent. They exist only on a connection with write access.
+Eleven tools create or update records in FreeAgent. They exist only on a connection with write access.
 
 - `create_contact`, `update_contact`: clients and suppliers.
 - `create_category`: a new accounting category.
 - `create_bill`, `update_bill`: purchase bills and their items, optionally set to repeat, and optionally with a file attached on creation.
 - `create_expense`, `update_expense`: expense claims, including mileage (reclaimed at HMRC approved rates by default), optionally set to repeat, and optionally with a receipt attached on creation.
 - `explain_bank_transaction`, `update_bank_transaction_explanation`: categorise a bank transaction, link it to a bill, an invoice or a transfer, or record it as money paid to or received from a user.
+- `create_journal_set`: a manual journal that moves amounts between categories. The entries must add up to zero, which is checked before anything is sent. Journals cannot be edited or deleted through the server.
 - `attach_file`: attach a PDF, PNG, JPEG or GIF to a bill, an expense or a bank transaction explanation.
 
 Write access needs all three of these:

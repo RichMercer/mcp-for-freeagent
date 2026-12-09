@@ -4,6 +4,7 @@ import { createBillTool, updateBillTool } from "./bills";
 import { createCategoryTool } from "./categories";
 import { explainBankTransactionTool, updateExplanationTool } from "./explanations";
 import { createExpenseTool, updateExpenseTool } from "./expenses";
+import { createJournalSetTool } from "./journals";
 import { createContactTool, updateContactTool } from "./contacts";
 
 // Tools that change data in FreeAgent. Registered only for a connection with write access (see buildMcpServer).
@@ -19,4 +20,5 @@ export const writeTools: ToolDef<any>[] = [
   updateExpenseTool,
   explainBankTransactionTool,
   updateExplanationTool,
+  createJournalSetTool,
 ];

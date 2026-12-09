@@ -100,7 +100,7 @@ describe("fields", () => {
 
 describe("write tool metadata", () => {
   it("registers the write tools with matching annotations and clean descriptions", () => {
-    expect(writeTools.map((t) => t.name)).toEqual(["create_contact", "update_contact", "create_category", "attach_file", "create_bill", "update_bill", "create_expense", "update_expense", "explain_bank_transaction", "update_bank_transaction_explanation"]);
+    expect(writeTools.map((t) => t.name)).toEqual(["create_contact", "update_contact", "create_category", "attach_file", "create_bill", "update_bill", "create_expense", "update_expense", "explain_bank_transaction", "update_bank_transaction_explanation", "create_journal_set"]);
     expect(createContactTool.annotations).toEqual(WRITE_CREATE);
     expect(createCategoryTool.annotations).toEqual(WRITE_CREATE);
     expect(updateContactTool.annotations).toEqual(WRITE_UPDATE);
