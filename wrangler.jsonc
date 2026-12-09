@@ -6,6 +6,7 @@
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "REPLACED_AT_DEPLOY" }],
   "vars": {
     "FREEAGENT_ENV": "sandbox",
+    "ENABLE_WRITE_TOOLS": "false",
     "PUBLIC_URL": "REPLACED_AT_DEPLOY"
   }
 }

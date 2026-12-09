@@ -77,9 +77,17 @@ In the fork: Settings, Environments, New environment, named `production`.
    - `PUBLIC_URL`: `<PUBLIC_URL>`.
    - `FREEAGENT_ENV`: `sandbox` for now.
 
-4. Add `WORKER_NAME` as a repository variable, not an environment variable: Settings, Secrets and variables, Actions, Variables, New repository variable. Set it to `mcp-for-freeagent` (or your chosen name; it must match the name used in section 4). The Deploy job runs only when this variable is set, so a fork without it skips deploys instead of failing on every push. A job-level condition cannot read environment variables, which is why this one lives at repository level.
+4. Optional: add `ENABLE_WRITE_TOOLS` as an environment variable, `true` or `false`. Empty or missing means `false`: the write tools are off and no connection can use them. See "Write access" below.
+
+5. Add `WORKER_NAME` as a repository variable, not an environment variable: Settings, Secrets and variables, Actions, Variables, New repository variable. Set it to `mcp-for-freeagent` (or your chosen name; it must match the name used in section 4). The Deploy job runs only when this variable is set, so a fork without it skips deploys instead of failing on every push. A job-level condition cannot read environment variables, which is why this one lives at repository level.
 
 Pushes to `main` (and manual runs of the Deploy workflow) now test, generate the config and deploy. The workflow fails with a message naming any missing or invalid variable.
+
+### Write access
+
+By default the server is read-only. To offer the write tools (see the README), set the `ENABLE_WRITE_TOOLS` environment variable on the `production` environment to `true` and re-run the Deploy workflow. It is a plain variable, not a secret, and only the exact value `true` turns writes on. The write tools cannot delete anything, send emails, file returns or make payments.
+
+The switch only makes write access available. Each connection still has to ask for it: on the consent page, choose "Read and write". Connections made before you turned the switch on stay read-only. To upgrade one, call the `disconnect` tool (or remove the connector in your MCP client), connect again and choose "Read and write". Setting the variable back to `false` and redeploying turns the write tools off for every connection at the next request.
 
 ### Protect the free plan's KV write limit
 

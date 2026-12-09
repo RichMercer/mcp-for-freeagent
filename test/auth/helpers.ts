@@ -17,7 +17,7 @@ export function realHelpers(): OAuthHelpers {
     authorizeEndpoint: "/authorize",
     tokenEndpoint: "/token",
     clientRegistrationEndpoint: "/register",
-    scopesSupported: ["read"],
+    scopesSupported: ["read", "write"],
     resourceMetadata: { resource: `${PUBLIC_URL}/mcp`, authorization_servers: [PUBLIC_URL] },
   } as unknown as OAuthProviderOptions<{ OAUTH_KV: KVNamespace }>;
   return getOAuthApi(options, { OAUTH_KV: testKV });

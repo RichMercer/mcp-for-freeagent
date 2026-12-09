@@ -8,6 +8,8 @@ export interface Env {
   ALLOWED_FREEAGENT_EMAILS?: string;
   ALLOW_ANY_FREEAGENT_USER?: string;
   FREEAGENT_ENV?: string;
+  // Write tools are offered only when this is exactly "true"; anything else, including unset, means off.
+  ENABLE_WRITE_TOOLS?: string;
   PUBLIC_URL: string;
 }
 
@@ -18,7 +20,8 @@ export interface GrantProps {
   expiresAt: number;
   email: string;
   userUrl: string;
-  access: "read";
+  // The access the person chose at consent. Write tools also need the write scope and ENABLE_WRITE_TOOLS.
+  access: "read" | "write";
   grantVersion: 1;
 }
 
@@ -41,7 +44,7 @@ export function isGrantProps(value: unknown): value is GrantProps {
     Number.isFinite(p.expiresAt) &&
     typeof p.email === "string" &&
     typeof p.userUrl === "string" &&
-    p.access === "read" &&
+    (p.access === "read" || p.access === "write") &&
     p.grantVersion === 1
   );
 }

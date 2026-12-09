@@ -1,6 +1,6 @@
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { createDefaultHandler } from "../../src/auth/handler";
-import { userIdFor, type Env } from "../../src/auth/types";
+import { userIdFor, type Env, type GrantProps } from "../../src/auth/types";
 import { REPO_URL } from "../../src/version";
 import { CLIENT_REDIRECT, PUBLIC_URL, cookiesFrom, json, makeEnv, realHelpers } from "./helpers";
 
@@ -50,7 +50,7 @@ function call(s: Setup, req: Request): Promise<Response> {
   return s.handler.fetch!(req as Request<unknown, IncomingRequestCfProperties>, s.env, ctx) as Promise<Response>;
 }
 
-async function authorizeRequest(s: Setup, clientName = "Test Client"): Promise<Request> {
+async function authorizeRequest(s: Setup, clientName = "Test Client", scope = "read"): Promise<Request> {
   const client = await s.oauth.createClient({
     redirectUris: [CLIENT_REDIRECT],
     clientName,
@@ -61,7 +61,7 @@ async function authorizeRequest(s: Setup, clientName = "Test Client"): Promise<R
   u.searchParams.set("client_id", client.clientId);
   u.searchParams.set("redirect_uri", CLIENT_REDIRECT);
   u.searchParams.set("state", "client-state");
-  u.searchParams.set("scope", "read");
+  u.searchParams.set("scope", scope);
   u.searchParams.set("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
   u.searchParams.set("code_challenge_method", "S256");
   return new Request(u);
@@ -75,16 +75,17 @@ function post(form: Record<string, string>, cookie?: string): Request {
   });
 }
 
-async function showConsent(s: Setup, clientName?: string) {
-  const res = await call(s, await authorizeRequest(s, clientName));
+async function showConsent(s: Setup, clientName?: string, scope?: string) {
+  const res = await call(s, await authorizeRequest(s, clientName, scope));
   const html = await res.text();
   const handle = /name="handle" value="([^"]+)"/.exec(html)?.[1] ?? "";
   return { res, html, handle, cookie: cookiesFrom(res) };
 }
 
-async function approve(s: Setup) {
-  const consent = await showConsent(s);
-  const res = await call(s, post({ handle: consent.handle, decision: "approve" }, consent.cookie));
+// extra is merged into the posted form, e.g. { access: "write" }; scope is what the client asked for.
+async function approve(s: Setup, extra: Record<string, string> = {}, scope?: string) {
+  const consent = await showConsent(s, undefined, scope);
+  const res = await call(s, post({ handle: consent.handle, decision: "approve", ...extra }, consent.cookie));
   const location = res.headers.get("Location") ?? "";
   const state = location ? new URL(location).searchParams.get("state") ?? "" : "";
   return { res, location, state, cookie: cookiesFrom(res) };
@@ -321,5 +322,91 @@ describe("GET /callback", () => {
     const { state, cookie } = await approve(s);
     expect((await call(s, callback({ code: "fa-code", state }, cookie))).status).toBe(403);
     expect(s.complete).not.toHaveBeenCalled();
+  });
+});
+
+describe("access choice", () => {
+  const WRITE_ON = { ALLOWED_FREEAGENT_EMAILS: "me@example.com", ENABLE_WRITE_TOOLS: "true" };
+
+  async function grantAfter(s: Setup, extra: Record<string, string>, scope?: string) {
+    const { state, cookie } = await approve(s, extra, scope);
+    const res = await call(s, callback({ code: "fa-code", state }, cookie));
+    expect(res.status).toBe(302);
+    expect(s.complete).toHaveBeenCalledTimes(1);
+    return s.complete.mock.calls[0][0] as Parameters<OAuthHelpers["completeAuthorization"]>[0];
+  }
+
+  it("offers the choice on the consent page only when the switch is on", async () => {
+    expect((await showConsent(setup(WRITE_ON))).html).toContain('name="access"');
+    expect((await showConsent(setup())).html).not.toContain('name="access"');
+  });
+
+  it("with the switch on and access=write, the grant has scope read and write and access write", async () => {
+    const opts = await grantAfter(setup(WRITE_ON), { access: "write" });
+    expect(opts.scope).toEqual(["read", "write"]);
+    expect((opts.props as GrantProps).access).toBe("write");
+  });
+
+  it("with access=read, the grant has scope read and access read", async () => {
+    const opts = await grantAfter(setup(WRITE_ON), { access: "read" });
+    expect(opts.scope).toEqual(["read"]);
+    expect((opts.props as GrantProps).access).toBe("read");
+  });
+
+  it("when the client requested scope read write and the person chose read, the grant is read-only", async () => {
+    const opts = await grantAfter(setup(WRITE_ON), { access: "read" }, "read write");
+    expect(opts.scope).toEqual(["read"]);
+    expect(opts.request.scope).toEqual(["read"]);
+    expect((opts.props as GrantProps).access).toBe("read");
+  });
+
+  it("when the client requested scope read write and sent no access field, the grant is read-only", async () => {
+    const opts = await grantAfter(setup(WRITE_ON), {}, "read write");
+    expect(opts.scope).toEqual(["read"]);
+    expect((opts.props as GrantProps).access).toBe("read");
+  });
+
+  it("with the switch off, access=write is ignored and the grant is read-only", async () => {
+    const opts = await grantAfter(setup(), { access: "write" }, "read write");
+    expect(opts.scope).toEqual(["read"]);
+    expect((opts.props as GrantProps).access).toBe("read");
+  });
+
+  it("with the switch turned off between consent and callback, the grant is read-only", async () => {
+    const s = setup(WRITE_ON);
+    const { state, cookie } = await approve(s, { access: "write" });
+    s.env.ENABLE_WRITE_TOOLS = "false";
+    expect((await call(s, callback({ code: "fa-code", state }, cookie))).status).toBe(302);
+    const opts = s.complete.mock.calls[0][0] as Parameters<OAuthHelpers["completeAuthorization"]>[0];
+    expect(opts.scope).toEqual(["read"]);
+    expect((opts.props as GrantProps).access).toBe("read");
+  });
+
+  it.each(["admin", "WRITE", "", "read write"])(
+    "an access value of %j returns the Cannot continue page",
+    async (access) => {
+      const s = setup(WRITE_ON);
+      const { res } = await approve(s, { access });
+      expect(res.status).toBe(400);
+      expect(res.headers.get("Location")).toBeNull();
+      expect(await res.text()).toContain("Cannot continue");
+      expect(s.calls).toHaveLength(0);
+    },
+  );
+
+  it("adding access or scope write to the callback URL cannot produce a write grant after a read-only choice", async () => {
+    const s = setup(WRITE_ON);
+    const { state, cookie } = await approve(s, { access: "read" }, "read write");
+    const res = await call(s, callback({ code: "fa-code", state, access: "write", scope: "write" }, cookie));
+    expect(res.status).toBe(302);
+    const opts = s.complete.mock.calls[0][0] as Parameters<OAuthHelpers["completeAuthorization"]>[0];
+    expect(opts.scope).toEqual(["read"]);
+    expect((opts.props as GrantProps).access).toBe("read");
+  });
+
+  it("a missing access field means read", async () => {
+    const opts = await grantAfter(setup(WRITE_ON), {});
+    expect(opts.scope).toEqual(["read"]);
+    expect((opts.props as GrantProps).access).toBe("read");
   });
 });

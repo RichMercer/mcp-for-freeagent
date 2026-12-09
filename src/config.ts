@@ -4,6 +4,7 @@ import { parseFreeAgentEnv, type FreeAgentEnv } from "./freeagent/env";
 export interface Config {
   publicUrl: string;
   freeAgentEnv: FreeAgentEnv;
+  writeEnabled: boolean;
 }
 
 // Thrown for a missing or invalid setting. The message names the setting, never its value.
@@ -37,5 +38,7 @@ export function readConfig(env: Env): Config {
   }
   const schemeOk = parsed.protocol === "https:" || (parsed.protocol === "http:" && isLoopback(parsed.hostname));
   if (!schemeOk || parsed.origin !== publicUrl) throw new ConfigError("PUBLIC_URL");
-  return { publicUrl, freeAgentEnv };
+  // Only the exact string "true" turns writes on; any other value leaves them off rather than failing.
+  const writeEnabled = env.ENABLE_WRITE_TOOLS === "true";
+  return { publicUrl, freeAgentEnv, writeEnabled };
 }

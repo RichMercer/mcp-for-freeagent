@@ -12,7 +12,8 @@ export function escapeHtml(value: string): string {
 
 const STYLE = `body{font-family:system-ui,sans-serif;max-width:36rem;margin:3rem auto;padding:0 1rem;line-height:1.5;color:#1a1a1a}
 h1{font-size:1.4rem}.note{color:#555;font-size:.9rem}.warn{background:#fff4e5;padding:.5rem .75rem;border-radius:4px}
-button{font-size:1rem;padding:.5rem 1.2rem;margin-right:.5rem;cursor:pointer}`;
+button{font-size:1rem;padding:.5rem 1.2rem;margin-right:.5rem;cursor:pointer}
+fieldset{border:1px solid #ccc;border-radius:4px;margin:0 0 1rem;padding:.5rem .75rem}label{display:block;margin:.25rem 0}`;
 
 export interface ConsentOptions {
   clientName: string;
@@ -22,6 +23,8 @@ export interface ConsentOptions {
   formAction: string;
   handle: string;
   privacyUrl: string;
+  // Offer a choice between read-only and read and write. Off: the page asks for read-only access only.
+  offerWrite?: boolean;
   // Headers from the library's beginConsent(): the binding cookie and anti-framing headers.
   headers?: Headers;
 }
@@ -34,6 +37,21 @@ export function renderConsent(opts: ConsentOptions): Response {
   const loopback = opts.redirectIsLoopback
     ? `<p class="warn"><strong>This sends access to an app on your computer.</strong> Continue only if you just started connecting from it.</p>`
     : "";
+  const heading = opts.offerWrite
+    ? `Allow ${name} access to your FreeAgent account?`
+    : `Allow ${name} read-only access to your FreeAgent account?`;
+  const summary = opts.offerWrite
+    ? `If you allow this, ${name} will get the access you choose through this server.`
+    : `If you allow this, ${name} will get read-only access to your FreeAgent account through this server.`;
+  const choice = opts.offerWrite
+    ? `<fieldset>
+<legend>Access</legend>
+<label><input type="radio" name="access" value="read" checked> Read-only</label>
+<label><input type="radio" name="access" value="write"> Read and write</label>
+<p class="note">Can also create and change bills, expenses, contacts and categories, explain bank transactions and attach files. It cannot delete anything, send emails, file returns or make payments.</p>
+</fieldset>
+`
+    : "";
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -43,14 +61,14 @@ export function renderConsent(opts: ConsentOptions): Response {
 <style>${STYLE}</style>
 </head>
 <body>
-<h1>Allow ${name} read-only access to your FreeAgent account?</h1>
+<h1>${heading}</h1>
 <p>${origin} Access will be sent to <strong>${escapeHtml(opts.redirectHost)}</strong>.</p>
 ${loopback}
-<p>If you allow this, ${name} will get read-only access to your FreeAgent account through this server. You will sign in with FreeAgent next.</p>
+<p>${summary} You will sign in with FreeAgent next.</p>
 <p>Your data is fetched from FreeAgent when a tool runs and is not stored. See the <a href="${escapeHtml(opts.privacyUrl)}">privacy notice</a>.</p>
 <form method="post" action="${escapeHtml(opts.formAction)}">
 <input type="hidden" name="handle" value="${escapeHtml(opts.handle)}">
-<button type="submit" name="decision" value="approve">Allow</button>
+${choice}<button type="submit" name="decision" value="approve">Allow</button>
 <button type="submit" name="decision" value="deny">Deny</button>
 </form>
 <p class="note">mcp-for-freeagent is an unofficial project and is not affiliated with or endorsed by FreeAgent.</p>

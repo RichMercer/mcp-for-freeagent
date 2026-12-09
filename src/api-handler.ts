@@ -9,6 +9,7 @@ import type { ToolContext } from "./tools/types";
 
 export const MCP_ROUTE = "/mcp";
 export const SCOPE = "read";
+export const WRITE_SCOPE = "write";
 
 // Serves /mcp once the library has verified the bearer token; ctx.props is the grant's GrantProps.
 export const apiHandler = {
@@ -19,11 +20,15 @@ export const apiHandler = {
     if (!isGrantProps(props)) return invalidToken();
     // Checked on every request, so removing an email from the allowlist takes effect at the next request.
     if (!checkAccess(env, props.email).allowed) return invalidToken();
-    const { publicUrl, freeAgentEnv } = readConfig(env);
+    const { publicUrl, freeAgentEnv, writeEnabled } = readConfig(env);
+    // All three must hold: the deployment switch, the write scope on the grant, and write access in its props.
+    const canWrite = writeEnabled && ctx.auth.scope.includes(WRITE_SCOPE) && props.access === "write";
     const token = ctx.auth.token;
     const toolCtx: ToolContext = {
       client: new FreeAgentClient({ accessToken: props.accessToken, env: freeAgentEnv }),
       env: freeAgentEnv,
+      canWrite,
+      userUrl: props.userUrl,
       // The token is userId:grantId:secret; unwrapToken reads both IDs from the library's own record.
       revokeOwnGrant: async () => {
         const summary = await env.OAUTH_PROVIDER.unwrapToken(token);

@@ -59,3 +59,39 @@ describe("renderConsent", () => {
     expect(res.headers.get("Set-Cookie")).toContain("__Host-x=1");
   });
 });
+
+describe("renderConsent access choice", () => {
+  it("without offerWrite the page is unchanged: read-only heading and no access field", async () => {
+    const html = await render().text();
+    expect(html).toContain("<h1>Allow Example Client read-only access to your FreeAgent account?</h1>");
+    expect(html).not.toContain('name="access"');
+    expect(html).not.toContain("Read and write");
+  });
+
+  it("with offerWrite the heading asks for access and offers two access radios with read checked", async () => {
+    const html = await render({ offerWrite: true }).text();
+    expect(html).toContain("<h1>Allow Example Client access to your FreeAgent account?</h1>");
+    expect(html).not.toContain("read-only access to your FreeAgent account");
+    const radios = html.match(/<input type="radio"[^>]*>/g) ?? [];
+    expect(radios).toHaveLength(2);
+    expect(radios.every((r) => r.includes('name="access"'))).toBe(true);
+    expect(radios.find((r) => r.includes('value="read"'))).toContain("checked");
+    expect(radios.find((r) => r.includes('value="write"'))).not.toContain("checked");
+    expect(html).toContain("Read-only");
+    expect(html).toContain("Read and write");
+    expect(html).toContain("If you allow this, Example Client will get the access you choose through this server.");
+  });
+
+  it("with offerWrite the page says what writing can and cannot do", async () => {
+    const html = await render({ offerWrite: true }).text();
+    expect(html).toContain(
+      "create and change bills, expenses, contacts and categories, explain bank transactions and attach files",
+    );
+    expect(html).toContain("It cannot delete anything, send emails, file returns or make payments.");
+  });
+
+  it("with offerWrite the client name is still escaped everywhere", async () => {
+    const html = await render({ offerWrite: true, clientName: "<script>x</script>" }).text();
+    expect(html).not.toContain("<script>");
+  });
+});

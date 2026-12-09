@@ -1,6 +1,6 @@
 # mcp-for-freeagent
 
-A remote MCP (Model Context Protocol) server for the FreeAgent API, running on Cloudflare Workers. After you sign in with FreeAgent through OAuth, MCP clients can read accounting data from your FreeAgent account. Phase 1 is read-only: it never creates, changes or deletes FreeAgent data.
+A remote MCP (Model Context Protocol) server for the FreeAgent API, running on Cloudflare Workers. After you sign in with FreeAgent through OAuth, MCP clients can read accounting data from your FreeAgent account. By default a connection is read-only. Write tools are off unless you turn them on, and they only create and update records; nothing here deletes FreeAgent data.
 
 > Unofficial: this project is not affiliated with, endorsed by or supported by FreeAgent. FreeAgent is a trademark of FreeAgent Central Ltd.
 
@@ -30,6 +30,27 @@ Each tool reads from FreeAgent, and most list tools can also fetch one record by
 - `assets_and_stock`: capital assets, stock items, price list items, hire purchases and properties.
 - `reference_data`: CIS bands and settings, tracking groups, verified sender email addresses and notes.
 - `disconnect`: deletes your stored FreeAgent sign-in for this connection.
+
+## Write tools
+
+Ten tools create or update records in FreeAgent. They exist only on a connection with write access.
+
+- `create_contact`, `update_contact`: clients and suppliers.
+- `create_category`: a new accounting category.
+- `create_bill`, `update_bill`: purchase bills and their items, optionally with a file attached on creation.
+- `create_expense`, `update_expense`: expense claims, including mileage, optionally with a receipt attached on creation.
+- `explain_bank_transaction`, `update_bank_transaction_explanation`: categorise a bank transaction, or link it to a bill, an invoice or a transfer.
+- `attach_file`: attach a PDF, PNG, JPEG or GIF to a bill, an expense or a bank transaction explanation.
+
+Write access needs all three of these:
+
+1. The deployment owner sets the `ENABLE_WRITE_TOOLS` variable to `true` (see [docs/self-hosting.md](docs/self-hosting.md)). It is off by default.
+2. On the consent page you choose "Read and write" instead of "Read-only".
+3. The connection's grant records that choice. A read-only connection never sees the write tools, and a call to one is refused without contacting FreeAgent.
+
+What the write tools never do: delete anything, send emails, file returns, make payments, replace an existing attachment, or retry a failed write (apart from one wait on a rate limit of a few seconds). Attachments are limited to 1 MB, because files pass through the conversation as base64.
+
+Existing connections stay read-only. To upgrade one, run the `disconnect` tool (or remove the connector in your client), connect again and choose "Read and write".
 
 ## Use it
 

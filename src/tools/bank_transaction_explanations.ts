@@ -3,6 +3,7 @@ import {
   dateParams,
   errorResult,
   getOrList,
+  hasAttachment,
   idParam,
   InvalidInputError,
   limitParam,
@@ -30,14 +31,6 @@ const shape = {
   limit: limitParam,
 };
 
-type Explanation = { attachment?: unknown; attachments?: unknown };
-
-// FreeAgent's documentation shows a single attachment object; an attachments array is accepted as well.
-function hasAttachment(e: Explanation): boolean {
-  const single = e.attachment !== null && typeof e.attachment === "object" && !Array.isArray(e.attachment);
-  return single || (Array.isArray(e.attachments) && e.attachments.length > 0);
-}
-
 export const bankTransactionExplanationsTool: ToolDef<typeof shape> = {
   name: "bank_transaction_explanations",
   description:
@@ -62,7 +55,7 @@ export const bankTransactionExplanationsTool: ToolDef<typeof shape> = {
       });
     }
     const want = a.has_attachment;
-    const result = await ctx.client.list<Explanation>(
+    const result = await ctx.client.list<{ attachment?: unknown; attachments?: unknown }>(
       "/bank_transaction_explanations",
       "bank_transaction_explanations",
       query,
