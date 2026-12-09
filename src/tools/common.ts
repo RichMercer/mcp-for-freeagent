@@ -6,8 +6,12 @@ import type { ToolContext, ToolResult } from "./types";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-export const idParam = z
-  .union([z.string(), z.number()])
+// IDs and resource URLs are published as a single string type so that clients
+// with a single-type schema dialect accept them; a bare numeric ID is still
+// accepted and converted to a string before validation.
+export const idString = () => z.preprocess((v) => (typeof v === "number" ? String(v) : v), z.string());
+
+export const idParam = idString()
   .optional()
   .describe("A FreeAgent ID or resource URL. When given, returns that single record.");
 
@@ -37,7 +41,7 @@ export function jsonResult(value: unknown): ToolResult {
 // Thrown for bad caller input; its message is safe to show to the user.
 export class InvalidInputError extends Error {}
 
-export const refParam = (description: string) => z.union([z.string(), z.number()]).optional().describe(description);
+export const refParam = (description: string) => idString().optional().describe(description);
 
 export function resourceFilter(
   ctx: ToolContext,
